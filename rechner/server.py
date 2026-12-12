@@ -225,13 +225,22 @@ def with_must(board: dict, keep: dict) -> dict:
     stash, taken = [], set()
     for e in board.get('stash') or []:
         iid = e.get('id')
-        if iid not in in_bag and iid not in taken and must_of(iid, False, void, keep):
+        if iid not in in_bag and iid not in taken and not e.get('skip') and must_of(iid, False, void, keep):
             taken.add(iid)
             e = {**e, 'must': True}
         stash.append(e)
     if not any(i.get('must') for i in items) and not taken:
         return board
     return {**board, 'items': items, 'stash': stash}
+
+
+def must_ids(board: dict | None, keep: dict) -> set:
+    """IDs mit Pflicht-Haken (Rucksack oder Lager) - F9 verkauft sie nie."""
+    if not board:
+        return set()
+    void = has_void(board)
+    return ({i.get('id') for i in board.get('items') or [] if must_of(i.get('id'), True, void, keep)}
+            | {e.get('id') for e in board.get('stash') or [] if must_of(e.get('id'), False, void, keep)})
 
 
 def must_view(board: dict | None, keep: dict) -> dict | None:
@@ -937,6 +946,7 @@ class App:
                 self.views = self._build_views()
             views = self.views
             never, keep, cap, econ, scrap = set(self.never_sell), set(self.keep_once), self.lager_cap, self.economy, self.scrap
+            never |= must_ids(self.board, getattr(self, "void_keep", {}))   # Pflicht-Items nie verkaufen, auch wenn sie nicht passen
             targets, excluded = set(self.targets), set(self.excluded)
             merges, info = list(self.merges), (self.board or {}).get('stash_info') or {}
             doubt = scan_doubt(self.board)
@@ -1413,10 +1423,13 @@ class App:
                                    scrolling=st.get('thumb') is not None, count=len(st['items']),
                                    game_count=game[0] if game else None,
                                    bag_count=len(res.get('items') or []))
-        if cur is not None and _signature(cur) == _signature(board) and not (scrap_new and _has_chest(board)):
-            with self.lock:                              # gleiche Anordnung: Unsicher-Markierungen trotzdem frisch
-                self.board = {**cur, 'stash_info': board['stash_info'],
-                              'items': carry_unsure(cur.get('items') or [], board.get('items') or [])}
+        same = cur is not None and _signature(cur) == _signature(board) and not (scrap_new and _has_chest(board))
+        if same:                                         # gleiche Anordnung, aber andere Unsicher-Markierungen:
+            carried = carry_unsure(cur.get('items') or [], board.get('items') or [])   # neu rechnen (Pruefkarte)
+            same = [bool(i.get('unsure')) for i in carried] == [bool(i.get('unsure')) for i in cur.get('items') or []]
+        if same:
+            with self.lock:
+                self.board = {**cur, 'stash_info': board['stash_info']}
                 self.rev += 1
             return False
         self.set_board(board, source='scan')
@@ -1477,6 +1490,8 @@ class App:
             keep = {**self.void_keep, item_id: must}
             _save_void_keep(keep)
             self.void_keep = keep
+            if getattr(self, 'preview', None) is not None:   # alte Anleitung gilt nicht mehr
+                self.preview = {**self.preview, 'sig': None}
             self.rev += 1
             board = self.board
         if board is not None:

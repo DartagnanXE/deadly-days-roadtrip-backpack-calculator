@@ -105,3 +105,33 @@ class MustIncEvalTest(unittest.TestCase):
         self.assertEqual(sc, M.evaluate(st['insts'], {**st['place'], k: None}, st['cellset'], weights=wg))
         ie.undo()
         self.assertEqual(ie.score, M.evaluate(st['insts'], st['place'], st['cellset'], weights=wg))
+
+
+class CritRangeTest(unittest.TestCase):
+    def _mult(self, **kw):
+        b = M.new_buffs()
+        b.update(kw)
+        return M._mult(b, M.WEIGHTS)
+
+    def test_crit_over_100_keeps_counting(self):
+        cm = M.WEIGHTS['crit_mult']
+        self.assertAlmostEqual(self._mult(crit=1.0), cm)
+        self.assertAlmostEqual(self._mult(crit=1.5), 1 + 1.5 * (cm - 1))
+
+    def test_less_range_costs_no_damage(self):
+        self.assertEqual(self._mult(scope=-0.75), self._mult())
+        self.assertGreater(self._mult(scope=0.2), self._mult())
+
+
+class MustSellTest(unittest.TestCase):
+    def test_must_ids_cover_stash_choice(self):
+        from rechner import server as S
+        board = {'items': [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1']}],
+                 'stash': [{'id': 'HealthKit', 'r': 'Epic'}, {'id': 'Grenade', 'r': 'Rare'}]}
+        self.assertEqual(S.must_ids(board, {'HealthKit': True}), {'HealthKit'})
+
+    def test_skipped_copy_does_not_take_the_mark(self):
+        from rechner import server as S
+        board = {'items': [], 'stash': [{'id': 'HealthKit', 'r': 'Epic', 'skip': True}, {'id': 'HealthKit', 'r': 'Rare'}]}
+        out = S.with_must(board, {'HealthKit': True})
+        self.assertEqual([e.get('must') for e in out['stash']], [None, True])
