@@ -26,6 +26,8 @@ SCROLL_NOTCHES = 15             # Rasten je Suchschritt (~450 px, Sichtfenster ~
 PX_PER_NOTCH = 30.0             # gemessen (F8-Log): 30-32 px je Raste
 SCROLL_SETTLE = 0.25            # s warten, bis die Liste nach dem Drehen steht
 LIST_GAP = 6                    # px Abstand zwischen Lager-Items (gemessen 3-9)
+FOCUS_PLACE_TRIES = 3            # nach Fokus-Rueckholung: so oft Zeiger neu setzen, bevor „Maus bewegt“ gilt
+FOCUS_SETTLE = 0.15             # s: dem Spiel Zeit lassen, seinen Zeiger nach der Aktivierung zu setzen
 MOVE_TOL = 20                   # px: Zeiger rutscht nach Halten bis ~14 px nach (live 11.12.2026); Hand bewegt mehr
 LAGER_MERGE = False             # Lager-Item auf gleiches Lager-Item ziehen wertet NICHT auf (live 11.12.2026, MP x2)
 MERGE_LOOKS, MERGE_WAIT = 3, 0.35   # Kontrolle nach dem Aufwerten: Versuche, Pause (s)
@@ -319,8 +321,29 @@ class Builder:
         self._inserted = 0                                # seit der letzten Lagerkarte ins Lager gelegt (Lage offen)
         self._rescan = None                               # Lager neu erfassen (nur wenn find() sonst scheitert)
         self.skipped = []                                 # uebersprungene Aktionen: (Index, Aktion, Grund, Fehler)
+        self.economy = None                               # Spieldaten-Preise (economy.json); None = keine Schrottpruefung
+        self.repair_mult = 1                              # Reparatur-Faktor (alle 8 Tage +1); misst F9 nach
+        self.on_repair_mult = lambda n: None              # gemessenen Faktor an den Server melden
 
     # ---------- Grundlagen ----------
+    def _place_after_focus(self):
+        """Nach dem Zurueckholen setzt das Spiel den Zeiger auf seine zuletzt bekannte Stelle (live 12.12.: 100 px
+        daneben, Umbau ohne Handbewegung abgebrochen). Zeiger mehrfach neu setzen; bleibt er weg, folgt in _guard
+        der Abbruch „Maus bewegt“ (dann bewegt wirklich jemand die Maus)."""
+        import ctypes
+        for _ in range(FOCUS_PLACE_TRIES):
+            time.sleep(FOCUS_SETTLE)
+            if self.stopped():                               # F10 waehrend der Wartezeit gilt sofort
+                raise UserStop('Gestoppt')
+            if ctypes.windll.user32.GetForegroundWindow() != self.hwnd and not mouse.refocus(self.hwnd):
+                raise UserStop('Spiel hat den Fokus verloren (2 Versuche)')
+            mouse.place(*self.last_pos)
+            time.sleep(FOCUS_SETTLE)                         # dem Spiel Zeit fuer seine eigene Zeiger-Korrektur
+            cx, cy = mouse.cursor()
+            if abs(cx - self.last_pos[0]) <= MOVE_TOL and abs(cy - self.last_pos[1]) <= MOVE_TOL:
+                return
+            LOG.info('Zeiger nach Fokuswechsel versetzt (%s statt %s), setze neu', (cx, cy), self.last_pos)
+
     def _guard(self, count=True):
         """count=False: Scrollen zaehlt nicht gegen MAX_ACTIONS (aendert nichts im Spiel; die Suche ohne
         Lager-Vollscan scrollt mehr)."""
@@ -332,7 +355,7 @@ class Builder:
             if not mouse.refocus(self.hwnd):
                 raise UserStop('Spiel hat den Fokus verloren (2 Versuche)')
             if self.last_pos is not None:
-                mouse.place(*self.last_pos)
+                self._place_after_focus()
         if self.last_pos is not None:
             cx, cy = mouse.cursor()
             if abs(cx - self.last_pos[0]) > MOVE_TOL or abs(cy - self.last_pos[1]) > MOVE_TOL:
@@ -522,14 +545,54 @@ class Builder:
         self._forget(e)
         self.status(f'Verkauft: {M.item_name(item_id)}')
 
+    def _scrap_now(self) -> int | None:
+        """Schrott-Bestand jetzt, direkt von der Anzeige oben rechts (eigene Aufnahme, ~0,2 s). None = nicht lesbar."""
+        from .scrap_count import read as read_scrap
+        try:
+            img, _ = self.capture()
+            return read_scrap(detect_grid.to_array(img)) if img is not None else None
+        except Exception:  # Lesen ist Zusatz: ohne Wert entscheidet das Spiel selbst
+            LOG.exception('Schrott nicht lesbar')
+            return None
+
+    def _repair_base(self, r: str) -> int | None:
+        """Reparaturpreis bei Faktor 1 (12 x Seltenheitsfaktor laut Spieldaten); None ohne Preisdaten."""
+        e = self.economy
+        if not e or r not in e.get('mult', {}):
+            return None
+        return round(e['repair_base'] * e['mult'][r])
+
     def repair_if_broken(self, e):
+        """Kaputtes Lager-Item reparieren. Live 12.12.: Der Rechner nahm Faktor 1 an, im Spiel galt mehr; der
+        Schrott ging aus, das Spiel reparierte nicht, die Aufwertung danach scheiterte ohne Grund. Darum:
+        vorher echten Schrott gegen den Preis pruefen, nachher nachmessen (Reparatur gelungen? echter Faktor?)."""
         if not e.get('new'):
             return
+        base = self._repair_base(e.get('r'))
+        have = self._scrap_now() if base else None
+        if have is not None and have < base * self.repair_mult:
+            raise NotDone(f'Schrott reicht nicht: {M.item_name(e["id"])} reparieren kostet {base * self.repair_mult}, '
+                          f'da sind {have}')
         x, y = self._screen(*e['grab'])
         self._guard()
         mouse.place(x, y)
         self._hold('left', mouse.REPAIR_HOLD)
         self._done(x, y)
+        if have is None:
+            return
+        after = self._scrap_now()
+        if after is None:
+            return
+        paid = have - after
+        if paid <= 0:
+            raise NotDone(f'Reparatur von {M.item_name(e["id"])} nicht gelungen (Schrott unverändert {have}) – '
+                          'zu wenig Schrott?')
+        n = round(paid / base)
+        if n >= 1 and abs(paid - n * base) <= 1 and n != self.repair_mult:
+            LOG.warning('Reparatur kostete %d statt %d: Faktor x%d statt x%d', paid, base * self.repair_mult, n,
+                        self.repair_mult)
+            self.repair_mult = n
+            self.on_repair_mult(n)
 
     def to_lager(self, item, res, a):
         """Rucksack-Item ins Lager ziehen (auf die Lagerliste). Kontrolle: die Felder sind danach leer."""

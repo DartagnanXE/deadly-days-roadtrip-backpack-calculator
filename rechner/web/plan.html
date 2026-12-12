@@ -183,7 +183,11 @@ svg.ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-in
 .steps .mini{width:36px;height:36px}
 .steps code{font:700 13px var(--f);color:var(--mark)}
 .fix{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
-.fix li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,.8fr) auto;gap:8px;align-items:center;background:#0f1035;border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:var(--r2);padding:8px 10px}
+.fix li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;background:#0f1035;border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:var(--r2);padding:8px 10px}
+.fix li.off{border-left-color:var(--mute)}
+.fix .shot{display:block;max-width:132px;max-height:132px;border-radius:6px;border:1px solid var(--line);image-rendering:pixelated;background:#000}
+.fix .fixb{display:grid;gap:6px;min-width:0}
+.fix .fixsel{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr) auto;gap:6px;align-items:center}
 .fix small{display:block;color:var(--mute);font-size:12px}
 select,input[type=number]{min-height:40px;padding:0 8px;border-radius:var(--r1);border:1px solid var(--line);background:#0b0c2a}
 input[type=number]{width:6em}
@@ -308,6 +312,9 @@ details.xgrp[open]>summary h4::before{transform:rotate(90deg)}
 .fx.down{color:var(--hot)}
 .chips.cw span b{font-weight:700}
 .cmp.res{border-left:4px solid var(--gold)}
+.cmp .wh .runb{margin-left:8px;vertical-align:middle}
+.mid > .legd{flex:none;margin-top:6px;font-size:13px;color:var(--mute)}   /* nie wachsen: die Hoehe gehoert dem Rucksack */
+#runDlg .cmp.res{margin:8px 0 12px}
 .cmp.res h2{color:var(--gold)}
 .cmp.res .rmeta{display:block;margin-top:2px;font-size:12.5px;color:var(--mute)}
 .cmp.res .rnote{margin:6px 0 0;font-size:13px}
@@ -334,7 +341,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 @media(max-width:600px){.blist li{grid-template-columns:minmax(0,1fr) auto}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:1280px){.stage{grid-template-columns:230px minmax(0,1fr) auto}.side{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.side .card + .card{margin-top:0}}
-@media(max-width:900px){.stage{grid-template-columns:1fr}.bench{order:3;flex-direction:row-reverse}.bench .btab{writing-mode:horizontal-tb;transform:none;border-radius:14px;padding:10px 16px}.bpanel{position:static;width:100%;box-shadow:none}.bags.two{grid-template-columns:1fr}.lager{min-height:0}.lgrid{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}.fix li{grid-template-columns:1fr 1fr}}
+@media(max-width:900px){.stage{grid-template-columns:1fr}.bench{order:3;flex-direction:row-reverse}.bench .btab{writing-mode:horizontal-tb;transform:none;border-radius:14px;padding:10px 16px}.bpanel{position:static;width:100%;box-shadow:none}.bags.two{grid-template-columns:1fr}.lager{min-height:0}.lgrid{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}.fix .fixsel{grid-template-columns:1fr 1fr}}
 [hidden]{display:none!important}
 .ver{margin-left:8px;font-size:11.5px;color:#8f96b3;font-weight:500}
 .game{margin-left:12px;font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:999px;background:#3a2328;color:#f3b1b1;white-space:nowrap}
@@ -564,6 +571,11 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
     <button type="button" class="btn" id="scan" title="Rucksack und Lager im Spiel lesen und den besten Aufbau rechnen (wie F8 im Spiel)">Scannen <kbd>F8</kbd></button>
     <button type="button" class="btn pri" id="build" title="Umbauen (wie F9 im Spiel). Maus währenddessen nicht bewegen.">Umbauen <kbd>F9</kbd></button>
     <button type="button" class="btn" id="stop" title="Laufendes Scannen oder Umbauen sofort anhalten (wie F10)">Stopp <kbd>F10</kbd></button>
+    <div class="seg" role="group" aria-label="Anordnung im Rucksack" id="viewSeg">
+      <button type="button" data-v="jetzt">Jetzt</button>
+      <button type="button" data-v="optimal">Plan</button>
+      <button type="button" data-v="beide">Beide</button>
+    </div>
     <button type="button" class="btn" id="openSet" aria-expanded="false" aria-controls="drawer">Einstellungen</button>
   </div>
   <div class="cmp" id="cmp" hidden></div>
@@ -594,14 +606,15 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   <section class="mid" aria-label="Rucksack">
     <section class="card setup" id="setup" aria-labelledby="setupH" hidden></section>
     <div class="tipline" id="tipline" role="status" hidden></div>
-    <div class="tools">
-      <div class="seg" role="group" aria-label="Anordnung" id="viewSeg">
-        <button type="button" data-v="jetzt">Jetzt</button>
-        <button type="button" data-v="optimal">Plan</button>
-        <button type="button" data-v="beide">Beide</button>
-      </div>
-      <label class="chk"><input type="checkbox" id="all" checked> Alle Verbindungen</label>
-      <details class="legd"><summary>Was bedeuten Linien und Zeichen?</summary>
+    <div class="live" id="live" role="status" aria-live="polite">
+      <p id="liveT"></p><small id="liveS"></small>
+      <div class="prog" id="liveP"><b></b></div>
+    </div>
+    <div class="fixhint" id="fixHint" role="status" hidden></div>
+    <div class="bags" id="bags"></div>
+    <p class="info" id="info"></p>
+    <ul class="warns" id="warns"></ul>
+    <details class="legd"><summary>Was bedeuten Linien und Zeichen?</summary>
         <div class="legend">
           <span><i style="background:var(--gold)"></i>Verstärker auf Hauptwaffe</span>
           <span><i style="background:var(--blue)"></i>auf andere Waffe</span>
@@ -611,16 +624,6 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
           <span>„?“ unsicher erkannt · „L“ aus dem Lager · „✕“ kaputt</span>
         </div>
       </details>
-    </div>
-    <section class="cmp res" id="bres" aria-label="Letzter F9-Lauf" hidden></section>
-    <div class="live" id="live" role="status" aria-live="polite">
-      <p id="liveT"></p><small id="liveS"></small>
-      <div class="prog" id="liveP"><b></b></div>
-    </div>
-    <div class="fixhint" id="fixHint" role="status" hidden></div>
-    <div class="bags" id="bags"></div>
-    <p class="info" id="info"></p>
-    <ul class="warns" id="warns"></ul>
   </section>
 
   <aside class="side" id="side" aria-label="Werkbank und Werte">
@@ -662,6 +665,14 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
 <dialog class="lexdlg" id="lexDlg" aria-labelledby="lexH"></dialog>
 <div class="tip" id="tip" role="tooltip"></div>
 
+<dialog class="news" id="runDlg" aria-labelledby="runH"><h2 id="runH">Letzter F9-Lauf</h2><section class="cmp res" id="bres"></section><form method="dialog"><button class="btn small">Schließen</button></form></dialog>
+<dialog class="news" id="newsDlg" aria-labelledby="newsH"><h2 id="newsH">Was ist neu · letzte F9-Läufe</h2><div id="newsBody"></div><form method="dialog"><button class="btn small">Schließen</button></form></dialog>
+<dialog class="news" id="updDlg" aria-labelledby="updH"><h2 id="updH">Update</h2>
+<p id="updInfo"></p><p class="mute">Der Rechner verbindet sich nur, wenn du hier auf „Prüfen“ drückst. Jedes Update ist
+vom Herausgeber signiert; es tauscht nur die Programmdateien, deine Einstellungen und Daten bleiben.</p>
+<div class="updAct" id="updAct"></div>
+<p><label>Ohne Internet: <input type="file" id="updFile" accept=".zip"></label></p>
+<form method="dialog"><button class="btn small">Schließen</button></form></dialog>
 <script>
 {
 'use strict';
@@ -760,7 +771,7 @@ function itemHtml(it, V, G, ctx) {
 }
 
 function overlay(V, G, ctx) {
-  const wk = new Set(V.weapons.map(w => w.k)), showAll = $('all').checked;
+  const wk = new Set(V.weapons.map(w => w.k)), showAll = true;   // Verbindungen immer zeigen (Leon 12.12.)
   const by = new Map(V.items.map(i => [i.k, i]));
   const ctr = k => { const it = by.get(k); if (!it) return null; const n = it.c.length; return [it.c.reduce((a, p) => a + p[0], 0) / n + .5, it.c.reduce((a, p) => a + p[1], 0) / n + .5]; };
   const rect = ([x, y], fill, stroke, cls) => x < G.ox || y < G.oy || x >= G.ox + G.cols || y >= G.oy + G.rows ? '' :
@@ -800,7 +811,7 @@ function howtoHtml() {          // Leerzustand: Erstbenutzer-Fuehrung in drei Sc
     li(!!g.running, '<b>Deadly Days starten</b> und eine Runde beginnen.') +
     li(!!(S && S.views), 'Im Spiel das <b>Inventar öffnen</b> und <kbd>F8</kbd> drücken: Der Rechner liest Rucksack und Lager.') +
     li(false, `<kbd>F9</kbd> drücken: ${plan ? 'Du bekommst eine <b>Anleitung</b> und baust selbst um.' : 'Der Rechner <b>baut automatisch um</b>. Maus nicht bewegen, Stopp mit <kbd>F10</kbd>.'}`) +
-    '</ol><p class="mute">„Bestätigen“ im Spiel drückst du am Ende immer selbst.</p></div></div>';
+    '</ol></div></div>';
 }
 
 function drawBags() {
@@ -941,13 +952,14 @@ function drawLager() {
 function footHtml(P) {
   const E = S && S.economy;
   if (!E || !P) return '<b>Lagerverwaltung</b><br>Plan wählen, um Verkauf und Reparatur zu sehen.';
-  const m = r => E.mult[r], day = Math.max(1, parseInt(store.get('dd-day', '1'), 10) || 1), dm = Math.floor((day - 1) / 8) + 1;
+  const m = r => E.mult[r], dm = 1;                          // Reparatur-Faktor steckt schon in E.repair_base (Server)
+  const RM = S.repair_mult || {n: 1, src: 'Standard'};
   const repair = s => s.new ? (m(s.r) == null ? null : dm * Math.round(E.repair_base * m(s.r))) : 0;
   const sell = s => { if (m(s.r) == null) return null; const b = Math.round(E.sell_base * m(s.r)); return s.new || /^Backpack_/.test(s.id) ? b : Math.round(b * E.sell_intact); };
   const sum = (l, f) => l.reduce((a, s) => { const v = f(s); return v == null ? a : a + v; }, 0);
   const mrep = (S.merges || []).reduce((a, mg) => a + (mg.repair || []).reduce((b, r) => b + (m(r) == null ? 0 : dm * Math.round(E.repair_base * m(r))), 0), 0);
   const rep = sum(P.take, repair) + mrep, gain = sum(P.sell, sell), have = S.scrap, rest = have == null ? null : have + gain - rep;
-  return `<b>Lagerverwaltung</b> · Tag ${day}<br>Schrott ${have == null ? '?' : have} + Verkauf <b>${gain}</b> − Reparatur <b>${rep}</b>` +
+  return `<b>Lagerverwaltung</b> · Reparatur ×${RM.n} <span class="mute">(${esc(RM.src)})</span><br>Schrott ${have == null ? '?' : have} + Verkauf <b>${gain}</b> − Reparatur <b>${rep}</b>` +
     (rest == null ? '' : ` = <b>${rest}</b>${rest < 0 ? ' (reicht nicht)' : ''}`) + `<br><button type="button" class="lnk" data-open="sec-lager">Schrott und Tag eintragen …</button>`;
 }
 
@@ -1039,7 +1051,8 @@ function drawCompare() {
   $('cmp').hidden = !C || !J;
   if (!C || !J) return;
   const rows = O ? weaponCmp(J.weapons, O.weapons, w => w.k) : [];
-  $('cmp').innerHTML = `<div class="wh"><h2>Vorher → nachher</h2><small>${O ? 'jetzt gegen Plan' : 'Plan wird gerechnet'}</small></div>` +
+  const R = S.build_result, runB = R ? `<button type="button" class="btn small runb" data-rundlg aria-haspopup="dialog" title="Bericht des letzten F9-Laufs: Dauer, Aktionen, Waffen vorher und nachher">Letzter Lauf ${R.status === 'fertig' ? '✓' : R.status === 'läuft' ? '…' : '!'}</button>` : '';
+  $('cmp').innerHTML = `<div class="wh"><h2>Vorher → nachher</h2><small>${O ? 'jetzt gegen Plan' : 'Plan wird gerechnet'}</small>${runB}</div>` +
     `<div class="cfigs">${cmpFigs(C)}</div>` +
     (rows.length ? `<div class="chips cw" role="list" aria-label="Waffen: Schaden pro Sekunde vorher und nachher">${weaponCmpHtml(rows).replace(/<span style/g, '<span role="listitem" style')}</div>` : '');
 }
@@ -1063,23 +1076,18 @@ function resultFigs(R) {
 let resultHtml = '';
 function drawResult() {
   const R = S && S.build_result, el = $('bres');
-  el.hidden = !R;
-  if (!R) { resultHtml = ''; return; }
+  if (!R) { resultHtml = ''; el.innerHTML = '<p class="mute">Noch kein F9-Lauf.</p>'; return; }
   const meta = [BR_TXT[R.status] || R.status, R.t ? when(R.t) : '', 'Dauer ' + dur(R.seconds), `${R.actions || 0} Aktionen`,
     `${R.passes || 0} Durchgänge`].filter(Boolean).join(' · ');
   const rows = R.before && R.after ? weaponPairs(R.before.weapons || [], R.after.weapons || []) : [];
   const hint = !R.before ? 'Vorher fehlt: F9 konnte das Feld nicht erfassen.'
     : !R.after && R.status !== 'läuft' ? 'Nachher fehlt, weil nach der letzten Änderung nicht mehr gescannt wurde. Mit F8 scannen, dann zeigt „Vorher → nachher“ oben rechts den Stand.' : '';
-  const head = `<summary><b>Letzter F9-Lauf</b> <span class="rmeta">${esc(meta)}</span></summary>`;
+  const head = `<p class="rmeta">${esc(meta)}</p>`;
   const html = head + `<div class="cfigs">${resultFigs(R)}</div>` +
     (rows.length ? `<div class="chips cw" role="list" aria-label="Waffen: Schaden pro Sekunde vor und nach dem Umbau">${weaponCmpHtml(rows).replace(/<span style/g, '<span role="listitem" style')}</div>` : '') +
     (R.note ? `<p class="rnote ${R.status === 'fertig' ? 'mute' : 'err-t'}">${esc(R.note)}</p>` : '') +
     (hint ? `<p class="rnote mute">${hint}</p>` : '');
-  if (html !== resultHtml) {           // aufklappbar; der Auf/Zu-Zustand bleibt beim Neuzeichnen erhalten
-    const d = el.querySelector('details'), open = d ? d.open : R.status === 'läuft';
-    resultHtml = html;
-    el.innerHTML = `<details${open ? ' open' : ''}>${html}</details>`;
-  }
+  if (html !== resultHtml) { resultHtml = html; el.innerHTML = html; }   // im Fenster „Letzter F9-Lauf“ (Knopf oben rechts)
 }
 
 /* ---------- Builds speichern, ansehen, teilen ---------- */
@@ -1256,8 +1264,11 @@ function stepDetail(s) {
 
 function drawRun() {
   const {R, P} = runOrPlan();
-  $('runbar').hidden = !R;                     // Leiste oben nur fuer laufendes/letztes F9; Anleitung steht in der Liste
-  if (R) drawRunBar(R);
+  // Leiste oben nur, solange F9 laeuft (oder danach noch nach besserer Anordnung gesucht wird). Das Ergebnis steht
+  // oben rechts (Vorher -> nachher, Knopf „Letzter Lauf“) und in den Umbau-Schritten: nicht doppelt (Leon 12.12.).
+  const live = !!(R && (R.active || (S && S.deep && S.deep.busy)));
+  $('runbar').hidden = !live;
+  if (live) drawRunBar(R);
   if (P) drawPlanHead(P);
   drawDeep(R);
 }
@@ -1496,11 +1507,9 @@ function onSetup(e) {
 }
 /* ---------- Tipps (einmalig, localStorage) ---------- */
 const TIPS = {
-  confirm: 'Wichtig: „Bestätigen“ im Spiel drückst du immer selbst, erst wenn alles sitzt.',
   hold: 'Tipp: Stell im Spiel die Haltezeit fürs Verkaufen auf 0,1 s und trag den Wert hier ein. Dann ist F9 viel schneller.'};
 function tipNow() {
   const seen = k => store.get('dd-tip-' + k, '') === '1', {R, P} = runOrPlan();
-  if (!seen('confirm') && (P || (S.views && S.views.optimal))) return 'confirm';
   if (!seen('hold') && R && !R.active && R.phase === 'fertig' && (S.holds || {}).sell > 0.3) return 'hold';
   return '';
 }
@@ -1510,7 +1519,8 @@ function drawTips() {
   setH('tipline', k ? `<p>${esc(TIPS[k])}</p>` + (k === 'hold' ? '<button type="button" class="btn small" data-open="sec-build">Haltezeit eintragen</button>' : '') +
     `<button type="button" class="btn small" data-tip="${k}">Verstanden</button>` : '');
 }
-function onDocClick(e) {         // Verweise [data-open], Tipp schliessen, Skalier-Hinweis
+function onDocClick(e) {         // Verweise [data-open], Tipp schliessen, Skalier-Hinweis, Lauf-Bericht
+  if (e.target.closest('[data-rundlg]')) { drawResult(); $('runDlg').showModal(); return; }
   const o = e.target.closest('[data-open]'), tp = e.target.closest('[data-tip]'), sc = e.target.closest('[data-scale]');
   if (o) {
     const id = o.dataset.open;
@@ -1584,19 +1594,22 @@ const viewOfBoard = b => { if (!b || !S || !S.views) return null; return b.datas
 /* ---------- Korrekturen ---------- */
 function drawFix() {
   const J = S.views && S.views.jetzt, src = (S.board && S.board.items) || [];
-  const rows = J ? J.items.filter(it => it.unsure || it.unknown || (src[it.k] || {}).corrected_from) : [];
+  const rows = J ? J.items.filter(it => it.unsure || it.unknown || it.disabled || (src[it.k] || {}).corrected_from) : [];
   const nu = rows.filter(it => it.unsure || it.unknown).length;
   $('fixC').hidden = !rows.length;
   $('fixHint').hidden = !nu;
   setH('fixHint', nu ? `<p>⚠ ${nu} ${nu === 1 ? 'Item' : 'Items'} unsicher erkannt.</p><button type="button" class="btn small" data-open="fixC">Prüfen</button>` : '');
-  $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : rows.length ? 'Prüfe diese Items im Spiel und wähle bei Bedarf das richtige.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
+  $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : rows.length ? 'Links der echte Ausschnitt aus dem Spiel. Stimmt es, „Bestätigen“; sonst richtiges Item und Seltenheit wählen. Fahr über eine Zeile: Das Item leuchtet im Rucksack.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
   const opts = sel => CAT.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.n)}</option>`).join('');
   $('fix').innerHTML = rows.map(it => {
     const lad = catOf(it.id).lad || Object.keys(RN);
-    return `<li data-k="${it.k}"><span><b>${esc(it.n)}</b><small>${esc(it.c.map(cn).join(' '))}${it.conf != null ? ' · ' + Math.round(it.conf * 100) + ' %' : ''}${it.unknown ? ' · unbekannt' : ''}</small></span>` +
-      `<select aria-label="Richtiges Item für ${esc(it.c.map(cn).join(' '))}" data-f="id">${opts(it.id)}</select>` +
+    const cells = it.c.map(cn), why = it.disabled ? ' · vom Spiel abgeschaltet (grau)' + (it.unsure ? ', Seltenheit nicht sichtbar' : '') : '';
+    return `<li data-k="${it.k}"${it.disabled && !it.unsure ? ' class="off"' : ''}>` +
+      `<img class="shot" src="/crop/${cells.join('-')}.png?v=${S.rev}" alt="Ausschnitt aus dem Spiel: Felder ${esc(cells.join(' '))}" loading="lazy">` +
+      `<div class="fixb"><span><b>${esc(it.n)}</b><small>${esc(cells.join(' '))}${it.conf != null ? ' · ' + Math.round(it.conf * 100) + ' %' : ''}${it.unknown ? ' · unbekannt' : ''}${why}</small></span>` +
+      `<div class="fixsel"><select aria-label="Richtiges Item für ${esc(cells.join(' '))}" data-f="id">${opts(it.id)}</select>` +
       `<select aria-label="Seltenheit" data-f="r">${lad.map(r => `<option value="${esc(r)}"${r === it.r ? ' selected' : ''}>${esc(rn(r))}</option>`).join('')}</select>` +
-      `<button type="button" class="btn small" data-act="fix">Übernehmen</button></li>`;
+      `<button type="button" class="btn small" data-act="fix">Bestätigen</button></div></div></li>`;
   }).join('');
 }
 
@@ -1652,7 +1665,7 @@ function setLager() {
   return `<div class="sec" id="sec-lager"><h3>Lager und Schrott</h3>` +
     row('Lagerplätze', `<input type="number" id="cap" min="0" max="50" value="${S.lager_cap ?? 5}">`, 'Liest der Scan aus dem Spiel. Nur ändern, wenn der Wert nicht stimmt.') +
     row('Schrott', `<input type="number" id="scrap" min="0" value="${S.scrap ?? ''}" placeholder="?">`, 'Liest der Scan aus dem Spiel. Eintragen, wenn er fehlt oder falsch ist; leer = wieder aus dem Spiel lesen.') +
-    row('Spieltag', `<input type="number" id="day" min="1" value="${esc(store.get('dd-day', '1'))}">`, 'Reparieren wird alle 8 Tage teurer (nur für die Anzeige im Lager).') + '</div>';
+    row('Spieltag', `<input type="number" id="day" min="1" placeholder="z. B. 12">`, `Reparieren wird alle 8 Tage teurer. Jetzt: ×${(S.repair_mult || {}).n || 1} (${esc((S.repair_mult || {}).src || 'Standard')}). F9 misst den Faktor bei der ersten Reparatur selbst nach.`) + '</div>';
 }
 function setBuild() {
   const H = S.holds || {}, au = S.auto || {};
@@ -1918,7 +1931,8 @@ async function post(path, body, btn) {
 }
 
 function draw() {
-  $('stage').classList.toggle('nob', !(S && S.views));     // ohne Scan: nur Fuehrung, keine leeren Felder
+  $('stage').classList.toggle('nob', !(S && S.views));
+  $('viewSeg').hidden = !(S && S.views);                    // Jetzt/Plan/Beide erst, wenn es etwas zu zeigen gibt     // ohne Scan: nur Fuehrung, keine leeren Felder
   drawBags(); drawResult(); drawCompare(); drawLager(); drawBench(); drawScore(); drawWeapons(); drawSteps(); drawLive(); drawBuilds();
   if (hover === null) $('info').innerHTML = !S || !S.views ? '' : view !== 'jetzt' && !S.views.optimal
     ? '<b>Der Plan wird gerechnet</b> – bis dahin siehst du die jetzige Anordnung.' : 'Fahre über ein Item: Werte, Beschreibung und Verbindungen. Was darauf wirkt, glitzert golden, worauf es wirkt, grün.';
@@ -1930,11 +1944,12 @@ function apply(st, force) {
     rk(s), s.plan_only, s.preview ? [s.preview.id, s.preview.stale] : null]) : '';
   const liveKey = lk(S);
   S = st;
-  drawStatus(); trackScore(); drawMode(); drawRun(); drawSetup(); drawTips(); drawScaleBan(); drawDoubtBan(); drawDiag(); drawWindowNote(); updConfirm(); drawVoid();
+  drawStatus(); trackScore(); drawMode(); drawRun(); drawSetup(); drawTips(); drawScaleBan(); drawDoubtBan(); drawDiag(); drawWindowNote(); drawVoid();
   if (!st.views) drawBags();                                 // Leerzustand: Haken der drei Schritte live
-  if (st.rev !== lastRev || force) { lastRev = st.rev; draw(); drawFix(); drawSettings(); }
+  if (st.rev !== lastRev || force) { draw(); drawFix(); drawSettings(); lastRev = st.rev; }   // erst nach Erfolg: sonst naechster Abruf erneut
   else if (liveKey !== lk(st)) { drawLive(); drawBags(); drawSteps(); drawLager(); }
   else drawScore();
+  updConfirm();                                              // erst nach fertigem Zeichnen: Oberflaeche laeuft
 }
 
 async function poll() {
@@ -1952,7 +1967,6 @@ async function poll() {
 /* ---------- Ereignisse ---------- */
 function setView(v) { view = v; store.set('dd-live-view', v); hover = null; showTip('', document.body); draw(); }
 $('viewSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); });
-$('all').addEventListener('change', drawBags);
 $('scan').addEventListener('click', e => post('/scan', {sweep: true}, e.currentTarget));   // wie F8: Lager ganz durchscrollen
 $('build').addEventListener('click', e => post('/build', {}, e.currentTarget));   // „Nur planen“: Server zeigt nur die Liste
 $('f9Mode').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (b.dataset.m === 'plan') !== !!(S && S.plan_only)) post('/plan_only', {on: b.dataset.m === 'plan'}, b); });
@@ -1996,14 +2010,22 @@ $('updDlg').addEventListener('click', async e => {
 $('updFile').addEventListener('change', async e => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
+  if (f.size > UPD_FILE_MAX) { updDraw('Diese Datei ist zu groß für einen Patch.'); e.target.value = ''; return; }
   const b64 = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = bad; r.readAsDataURL(f); });
   updDraw('Prüfe Patch-Datei …');
   const d = await updPost('/update/file', {data: b64});
   if (d) { await poll(); updDraw(`Version ${esc(d.version)} geprüft und bereit (${d.changed} von ${d.total} Dateien neu).`); }
 });
+const BOOT = '__BOOT_ID__';      // vom Server beim Ausliefern eingesetzt: Bestaetigung gilt nur fuer diesen Start
+const UPD_FILE_MAX = 28 * 1024 * 1024;     // base64 davon passt unter UPDATE_FILE_MAX (server.py)
 let updConfirmed = false;
 function updConfirm() {           // neuer Stand laeuft sichtbar: Bewaehrung bestanden
-  if (!updConfirmed && S && S.update && S.update.probation) { updConfirmed = true; fetch('/update/confirm', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}); }
+  if (updConfirmed || !(S && S.update && S.update.probation)) return;
+  updConfirmed = true;                                       // nur bei bestaetigtem Erfolg; sonst naechster Abruf erneut
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 10000);
+  fetch('/update/confirm', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({boot: BOOT}), signal: ac.signal})
+    .then(r => r.ok ? r.json() : null).then(d => { if (!d || d.probation) updConfirmed = false; })
+    .catch(() => { updConfirmed = false; }).finally(() => clearTimeout(t));
 }
 $('newsBtn').addEventListener('click', () => {
   fetch('/news').then(r => r.json()).then(n => {
@@ -2080,7 +2102,7 @@ function onSetChange(e) {
   if (t.id === 'hSell' || t.id === 'hRep') return post('/holds', {sell: parseFloat($('hSell').value), repair: parseFloat($('hRep').value)});
   if (t.id === 'cap') return post('/lager', {cap: Math.max(0, Math.min(50, parseInt(t.value, 10) || 0))});
   if (t.id === 'scrap') { const n = parseInt(t.value, 10); return post('/scrap', {n: Number.isFinite(n) && n >= 0 ? n : null}); }
-  if (t.id === 'day') { store.set('dd-day', String(Math.max(1, parseInt(t.value, 10) || 1))); drawLager(); }
+  if (t.id === 'day') { const d = parseInt(t.value, 10); if (Number.isFinite(d) && d >= 1) post('/day', {day: d}); return; }
   if (t.dataset.st) {                                         // Meine Items: ein Zustand je Item
     const id = t.dataset.st; t.blur();
     return post('/item_state', {id, state: t.value}).then(() => refocusEx(`[data-st="${CSS.escape(id)}"]`));
@@ -2101,8 +2123,8 @@ $('setBody').addEventListener('input', e => {
 function setHover(k) { if (k !== hover) { hover = k; drawBags(); } }
 document.addEventListener('pointerover', e => {
   if (!S || !S.views) return;
-  const it = e.target.closest('.board .it');
-  setHover(it ? +it.dataset.k : null);
+  const it = e.target.closest('.board .it'), fx = e.target.closest('#fix li');   // Pruefzeile: Item im Rucksack zeigen
+  setHover(it ? +it.dataset.k : fx ? +fx.dataset.k : null);
   tipFor(e.target, e);
 });
 document.addEventListener('pointermove', e => { if ($('tip').classList.contains('on') && e.target.closest('.it,.ltile,.mg')) tipFor(e.target, e); });
@@ -2134,12 +2156,5 @@ poll();
 setInterval(poll, 1000);
 }
 </script>
-<dialog class="news" id="newsDlg" aria-labelledby="newsH"><h2 id="newsH">Was ist neu · letzte F9-Läufe</h2><div id="newsBody"></div><form method="dialog"><button class="btn small">Schließen</button></form></dialog>
-<dialog class="news" id="updDlg" aria-labelledby="updH"><h2 id="updH">Update</h2>
-<p id="updInfo"></p><p class="mute">Der Rechner verbindet sich nur, wenn du hier auf „Prüfen“ drückst. Jedes Update ist
-vom Herausgeber signiert; es tauscht nur die Programmdateien, deine Einstellungen und Daten bleiben.</p>
-<div class="updAct" id="updAct"></div>
-<p><label>Ohne Internet: <input type="file" id="updFile" accept=".zip"></label></p>
-<form method="dialog"><button class="btn small">Schließen</button></form></dialog>
 </body>
 </html>

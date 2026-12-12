@@ -284,6 +284,15 @@ class ScrapServerTest(unittest.TestCase):
         self.app.apply_detection({**self.res, 'scrap_count': 310})
         self.assertEqual(self.app.scrap, 310)
 
+    def test_fresh_scan_diag_kept_stale_cleared(self):
+        """GPT-Fund 12.12.: Die Diagnose zum Bild dieses Scans (z. B. Skalierung aus) bleibt; eine alte geht."""
+        bad = dict(ok=False, rows=[], cause='Auflösung', fix='Anpassung einschalten')
+        self.app.diag = bad
+        self.app.apply_detection(self.res, keep_diag=True)
+        self.assertIs(self.app.diag, bad)
+        self.app.apply_detection({**self.res, 'scrap_count': 1})
+        self.assertIsNone(self.app.diag)
+
     def test_without_chest_scrap_does_not_recompute(self):
         plain = board([LASER, REVOLVER])
         self.assertTrue(self.app.apply_detection({**plain, 'scrap_count': 290}))

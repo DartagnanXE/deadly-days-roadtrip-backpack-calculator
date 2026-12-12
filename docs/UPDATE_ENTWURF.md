@@ -47,3 +47,37 @@ wasserdicht. Offline-Vorgabe bleibt: Netz nur auf Knopfdruck, nie automatisch.
 - **Laufzeit-Kennung:** Starter-Konstante RUNTIME; Manifest nennt benötigte RUNTIME; anders -> Hinweis „neues
   Voll-ZIP nötig" mit Link, kein Patch.
 - **Netz:** nur auf Knopfdruck, HTTPS, Host-Allowlist, Größenlimit, Zeitlimit; 60 API-Anfragen/h reichen.
+
+## Release-Ablauf (Stand 12.12.2026, nach zwei GPT-Gegenprüfungen)
+1. **Laufzeit-Kennung** (`werkzeuge/patch_basis.py`): beim Bau aus dem INHALT der Laufzeit berechnet, nicht aus
+   den Bytes: jede DLL/.pyd und rechner/bin byte-genau, mitgelieferte `daten/` byte-genau, Quelltext-Hash jedes
+   gepackten Moduls (PYZ, base_library.zip, Bootstrap, Runtime-Hooks, Einstieg, `starter/`), Bauplan, PyInstaller-
+   Version und Bootloader. Gemessen: Exe-Versionsressource und Bytecode (marshal) ändern sich bei jedem Bau, alle
+   DLLs/.pyd nicht. Gleiche Laufzeit = gleiche Kennung, auch bei einem späteren Voll-ZIP (keine getrennten Kanäle).
+   `runtime.json` = {Kennung, SHA-256 der Exe}; der Fingerabdruck liegt zur Diagnose in `build/pyi/laufzeit.json`.
+2. **Voll-ZIP:** `build_exe.py` → `make_package.py --force --release` (nur für das wirklich veröffentlichte ZIP); das prüft die Laufzeit-Dateien gegen den Bau und hält die Laufzeit des ausgelieferten ZIPs in
+   `werkzeuge/laufzeit_release.json` fest (mit dem Release committen).
+3. **Patch:** Code in `rechner/` ändern, Version erhöhen, `build_exe.py`, `make_patch.py`. make_patch prüft, dass
+   `runtime.json` zur Exe gehört, und verweigert mit Liste der Unterschiede, wenn die Laufzeit vom ausgelieferten
+   Voll-ZIP abweicht (dann könnte niemand den Patch einspielen: neues Voll-ZIP nötig).
+4. Release-Assets: Voll-ZIP, `manifest.json`, `manifest.sig`, `patch.zip` (und `RucksackRechner_patch_<v>.zip` für
+   „Patch aus Datei“).
+
+Abbruchsicherheit (Starter): Vor jedem Ordnertausch (Update und Rollback) schreibt der Starter `update/tausch.json`
+(Transaktions-ID, relative Reserve-Pfade aus einer festen Liste, Zustand danach) dauerhaft (fsync); der Kandidat
+wird vorher ebenfalls festgeschrieben. Der nächste Start schließt jeden unterbrochenen Tausch ab (`apply.recover`):
+fehlt rechner/, kommt die Reserve zurück; Umbenennen wird bei Windows-Sperren (Virenscanner) bis ~5 s wiederholt;
+ein unlesbares Journal oder eine unlesbare Version gilt nie als „nichts offen“; solange ein Tausch offen ist, macht
+der Start nichts weiter. Update-Aktionen gehen nur im Prozess mit der Installationssperre; die Bestätigung gilt nur
+für die Seite dieses Starts (Start-Kennung) und erst nach fertigem Zeichnen.
+
+### Bewusst offene Restrisiken (nach drei GPT-Gegenprüfungen, 12.12.2026)
+Behandelt sind alle realistischen Pfade (Strom weg zwischen den Umbenennungen, Virenscanner-Sperren, kaputter neuer
+Stand, alter Browsertab, zweite Instanz bei Update-Aktionen, unterbrochenes Bereitlegen). Bewusst offen:
+- Verzeichniseinträge bei Stromausfall ohne Plattform-Garantie (NTFS protokolliert Metadaten; Journal mit fsync).
+- Fingerabdruck über Quelltext statt über den tatsächlich gepackten Bytecode (Editor ändert Datei während des Baus;
+  geänderte PyInstaller-Lademodule bei gleicher Version). Auffangnetz: Bewährung und Sofort-Rollback.
+- Zweite Instanz auf einem anderen Port startet eigenen Server (ohne Update-Rechte).
+- Sofort-Rollback scheitert an offenen Handles im Codeordner: dann zählt die Fehlstart-Bewährung (2 Starts).
+Empfehlung für eine spätere Version: Versionsordner plus atomarer Zeiger statt Ordnertausch (Muster von
+Squirrel/Velopack); das entfernt die Umbenennungs-Fälle ganz, braucht aber einmal ein Voll-ZIP.

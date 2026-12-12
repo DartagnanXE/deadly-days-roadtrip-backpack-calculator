@@ -8,7 +8,6 @@ sie werden vor dem Bau gesichert und danach zurueckgelegt.
 Weitergabe-ZIP ohne diese Dateien: werkzeuge/make_package.py."""
 from __future__ import annotations
 
-import json
 import logging
 import os
 import shutil
@@ -115,19 +114,21 @@ def main() -> int:
         LOG.error('RucksackRechner.exe laeuft noch: bitte erst beenden, dann bauen')
         return 2
     make_icon()
+    exe = os.path.join(APP_DIR, 'RucksackRechner.exe')
+    sys.path.insert(0, os.path.join(ROOT, 'werkzeuge'))
+    import patch_basis                                   # Laufzeit-Kennung (werkzeuge/patch_basis.py)
+    fp = None
     try:
         save_user_files()
         pyi.run([SPEC, '--noconfirm', '--clean', '--distpath', DIST, '--workpath', os.path.join(WORK, 'pyi')])
+        if os.path.exists(exe):                          # vor dem Zurueckholen: daten/ = nur Mitgeliefertes
+            fp = patch_basis.fingerprint(APP_DIR)
     finally:
         restore_user_files()
-    exe = os.path.join(APP_DIR, 'RucksackRechner.exe')
     if not os.path.exists(exe):
         LOG.error('Bau fehlgeschlagen: %s fehlt', exe)
         return 1
-    sys.path.insert(0, ROOT)
-    from starter import runtime as RT                    # Laufzeit-Kennung fuer Patches (starter/runtime.py)
-    with open(os.path.join(APP_DIR, 'runtime.json'), 'w', encoding='utf-8') as f:
-        json.dump({'runtime': RT.compute(APP_DIR)}, f)
+    patch_basis.write_build(APP_DIR, fp)                 # runtime.json: Kennung + Exe-Hash dieses Baus
     LOG.info('Fertig: %s', exe)
     return 0
 

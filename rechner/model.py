@@ -35,6 +35,12 @@ CHEST = 'TreasureChest'
 CHEST_RAY = 24                                         # > groesstes Feld (Koop 14 breit): reicht bis zum Rand
 CHEST_MARKS = ([(x, y) for y in (0, 1) for x in [*range(-CHEST_RAY, 0), *range(3, 3 + CHEST_RAY)]]
                + [(x, y) for x in (0, 1, 2) for y in [*range(-CHEST_RAY, 0), *range(2, 2 + CHEST_RAY)]])
+# Magnet (SelectorShape_AllDirections, fehlt in selectors.json, keine 'marks'): ohne Form markierte er im Modell
+# nichts, im Spiel schalteten sich zwei benachbarte Magnete ab (live 12.12.2026). Genaue Form NEEDS_REVIEW (wie bei
+# der Kiste vermutlich Strahlen bis zum Rand). Vorsichtige Obermenge: Strahlen in alle 8 Richtungen. Unschaedlich,
+# denn die Magnet-Markierung wirkt nur auf andere Magnete (schaltet sie ab), auf nichts sonst.
+MAGNET_MARKS = [(dx * n, dy * n) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
+                for n in range(1, CHEST_RAY + 1)]
 # Zahnrad (Gearwheel, Spieltext): loest ein markiertes Item aus, werden alle anderen markierten AUSLOESBAREN Items
 # ausgeloest, jedes nur einmal je Kette. Markierung = die beiden diagonalen Eckfelder (items.json/data.json 'marks').
 GEAR = 'Gearwheel'
@@ -215,6 +221,8 @@ def selector_for(item_id, rarity):
         return SEL.get(s, [])
     if item_id == CHEST:
         return CHEST_MARKS
+    if item_id == 'Magnet':
+        return MAGNET_MARKS
     return SEL.get(s) or [tuple(p) for p in ITEMS[item_id].get('marks') or []]
 
 
@@ -649,6 +657,26 @@ def _cut_cross(marked, side):
     return {s: {t for t in ts if side[t] == side[s]} for s, ts in marked.items()}
 
 
+MAGNET, TESLA = 'Magnet', 'TeslaCoil'
+
+
+def deactivated(on, marked) -> set:
+    """Vom Spiel abgeschaltete Items (Spieltexte; live 12.12.: Plan legte zwei Magnete nebeneinander, das Spiel
+    graute beide aus):
+      Magnet       verliert seine Wirkung, wenn ein anderer Magnet ihn markiert
+      Teslaspule   wird deaktiviert, wenn sie eine ungerade Anzahl Items markiert
+    (Schatzkiste: chest_active.) Abgeschaltete Items geben keine Verstaerkung und keinen Nutzen."""
+    mags = [i for i in on if i.id == MAGNET]
+    dead = {i.k for i in mags if any(i.k in marked[s.k] for s in mags if s.k != i.k)}
+    dead |= {i.k for i in on if i.id == TESLA and len(marked[i.k]) % 2 == 1}
+    return dead
+
+
+def has_deactivation_rule(insts) -> bool:
+    """Kommen Items mit Abschaltregel vor (mehrere Magnete, eine Teslaspule)? Dann rechnet nur model.evaluate."""
+    return sum(1 for i in insts if i.id == MAGNET) >= 2 or any(i.id == TESLA for i in insts)
+
+
 def chest_active(on, marked):
     """Wirksame Schatzkisten (k-Reihenfolge): nicht von einer anderen Schatzkiste markiert (Spieltext)."""
     chests = [i for i in on if i.id == CHEST]
@@ -763,6 +791,12 @@ def evaluate(insts, place, cellset, detail=False, weights=None):
     side, straddle = _coop_sides(on, place, coop)
     if side is not None and not coop['cross_synergy']:
         marked = _cut_cross(marked, side)
+    dead = deactivated(on, marked)
+    if dead:                                             # abgeschaltet: liegt da, wirkt aber nicht
+        on = [i for i in on if i.k not in dead]
+        # weder Quelle noch Ziel: ein Zahnrad, das eine abgeschaltete Teslaspule markiert, loest sie nicht aus
+        # (live 12.12.: Ziel blieb in den Markierungen -> KeyError in _chain, Rechenprozess abgestuerzt)
+        marked = {s: (set() if s in dead else ts - dead) for s, ts in marked.items()}
     B, links = _buffs(insts, on, marked, yoyo_dist, WG)
     chain = _chain(on, B, links, WG)                     # Zahnrad: Kettenreaktion vor Waffen und Wuerfen
     chests = chest_active(on, marked)
@@ -808,7 +842,8 @@ def evaluate(insts, place, cellset, detail=False, weights=None):
                            weapons_total=total, thrown=thrown, speed=speed, dashes=dashes, armor=armor, protect=protect,
                            hands_ok=ok, players=[(u, h) for u, h, _ in per] if side is not None else None,
                            side=side, straddle=straddle, lifesteal=lifesteal,
-                           chests=frozenset(i.k for i in chests), chest_crit=chest_bonus, chain=chain, void=void)
+                           chests=frozenset(i.k for i in chests), chest_crit=chest_bonus, chain=chain, void=void,
+                           dead=frozenset(dead))
     return score
 
 
@@ -1112,6 +1147,7 @@ def export_view(var, state, place, cur_place, weights=None, board=None, exp=None
                           d=_desc(i.id, i.r, scrap, 'aktiv' if i.k in d['chests'] else 'aufgehoben',
                                   sum(1 for a, _t, w in d['links'] if a == i.k and w == CHAIN)),
                           unsure=bool(meta.get('unsure')), unknown=not i.known, conf=meta.get('conf'), from_stash=si is not None,
+                          disabled=bool(meta.get('disabled')), dead=i.k in d.get('dead', ()),
                           new=bool(meta.get('new')) if si is not None else False))
         if d['side'] is not None:
             items[-1]['pl'] = d['side'][i.k]               # Koop: Spieler 0 (links, blau) / 1 (rechts, gruen)

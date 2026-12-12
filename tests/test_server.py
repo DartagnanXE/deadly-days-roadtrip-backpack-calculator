@@ -78,6 +78,8 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn('text/html', ctype)
         self.assertIn(b'/state', raw)
+        self.assertIn(f"const BOOT = '{self.app.boot}'".encode(), raw)   # Kennung dieses Starts eingesetzt
+        self.assertNotIn(b'__BOOT_ID__', raw)
 
     def test_state_and_catalog(self):
         st = self.state()
@@ -221,6 +223,75 @@ class ScanTest(unittest.TestCase):
         self.assertIsNotNone(st)
         self.assertGreaterEqual(st['views']['optimal']['score'], st['views']['jetzt']['score'])
 
+
+
+class UpdateRestartLockTest(unittest.TestCase):
+    """GPT-Fund 12.12.: Nach angenommenem Neustart darf kein F8/F9 mehr starten (os._exit mitten im Lauf)."""
+
+    def setUp(self):
+        self.app = S.App(quick_s=0.5, deep_s=0.5, procs=1)
+
+    def tearDown(self):
+        self.app.shutdown()
+
+    def test_restart_keeps_build_and_sweep_locks(self):
+        with mock.patch('subprocess.Popen') as popen, mock.patch.object(S.threading, 'Thread') as th, \
+                mock.patch.object(S.threading, 'Timer') as timer:
+            self.assertEqual(self.app._update_restart('/x'), {'restarting': True})
+        popen.assert_called_once()
+        th.return_value.start.assert_called_once()
+        timer.assert_called_once_with(S.RESTART_EXIT_S, S.os._exit, args=(0,))   # Notausstieg unabhaengig vom Fenster
+        timer.return_value.start.assert_called_once()
+        self.assertTrue(self.app._restarting)
+        self.assertTrue(self.app._build_lock.locked() and self.app._sweep_lock.locked())
+        self.assertFalse(self.app._build_lock.acquire(blocking=False))   # F9 kommt nicht mehr an die Sperre
+
+    def test_restart_refused_while_f9_runs_and_nothing_held(self):
+        self.assertTrue(self.app._build_lock.acquire(blocking=False))
+        try:
+            with self.assertRaises(ValueError):
+                self.app._update_restart('/x')
+            self.assertFalse(self.app._sweep_lock.locked() or self.app._update_lock.locked())
+        finally:
+            self.app._build_lock.release()
+
+    def test_restart_failure_releases_locks(self):
+        with mock.patch('subprocess.Popen', side_effect=OSError('kaputt')):
+            with self.assertRaises(ValueError):
+                self.app._update_restart('/x')
+        self.assertFalse(self.app._build_lock.locked() or self.app._sweep_lock.locked() or self.app._update_lock.locked())
+
+    def test_update_actions_need_install_lock(self):
+        """GPT-Fund 6: eine zweite Instanz (ohne Installationssperre) darf nichts laden, bestaetigen, neu starten."""
+        from starter import apply as A
+        with mock.patch.object(S.UPD, 'app_root', return_value='/x'), mock.patch.object(A, 'holds_lock', return_value=False):
+            for action in ('download', 'file', 'restart', 'confirm'):
+                with self.assertRaisesRegex(ValueError, 'zuerst gestarteten'):
+                    self.app.update_action(action, {})
+
+    def test_confirm_needs_this_boot(self):
+        """GPT-Fund 7: ein alter Browsertab (anderer Start) bestaetigt nie eine neue Version."""
+        from starter import apply as A
+        with mock.patch.object(S.UPD, 'app_root', return_value='/x'), mock.patch.object(A, 'holds_lock', return_value=True), \
+                mock.patch.object(A, 'confirm', return_value=True) as conf:
+            with self.assertRaisesRegex(ValueError, 'früheren Start'):
+                self.app.update_action('confirm', {'boot': 'alt'})
+            conf.assert_not_called()
+            self.app.update_action('confirm', {'boot': self.app.boot})
+            conf.assert_called_once()
+            conf.return_value = False
+            with self.assertRaisesRegex(ValueError, 'nicht gespeichert'):
+                self.app.update_action('confirm', {'boot': self.app.boot})
+
+    def test_parallel_download_refused(self):
+        from starter import apply as A
+        with mock.patch.object(S.UPD, 'app_root', return_value='/x'), mock.patch.object(A, 'holds_lock', return_value=True):
+            self.assertTrue(self.app._update_lock.acquire(blocking=False))
+            try:
+                with self.assertRaisesRegex(ValueError, 'schon geladen'):
+                    self.app.update_action('download', {})
+            finally:
+                self.app._update_lock.release()
 
 if __name__ == '__main__':
     unittest.main()
@@ -424,7 +495,7 @@ class BudgetReplanTest(unittest.TestCase):
         def plan():
             calls.append(1)
             if len(calls) == 1:
-                raise ValueError('Schrott reicht nicht: 62 + 0 − 72 < 0')
+                raise S.ScrapShort('Schrott reicht nicht: 62 + 0 − 72 < 0', 10, 0, 62)
             return {'ok': True}
         with mock.patch.object(app, 'build_plan', side_effect=plan), \
                 mock.patch.object(app, '_scrap_skips', return_value=[0]), \
@@ -432,6 +503,42 @@ class BudgetReplanTest(unittest.TestCase):
                 mock.patch.object(app, '_wait_plan', return_value=True):
             self.assertEqual(app._plan_within_budget(), {'ok': True})
         self.assertTrue(sb.call_args[0][0]['stash'][0]['skip'])
+        app.shutdown()
+
+    def test_merge_repairs_alone_too_expensive_drops_merges(self):
+        """Live 12.12.: 30 Schrott, Aufwert-Reparaturen 78 -> F9 brach ab. Jetzt: Aufwertungen weglassen, neu rechnen."""
+        from unittest import mock
+        app = S.App(quick_s=0.5, deep_s=0.5, procs=1)
+        app.board = {'items': [], 'stash': []}
+        app.merges = [dict(op='merge', id='Rifle', r='Uncommon', src={'where': 'lager'}, dst={'where': 'tmp'},
+                           repair=['Uncommon', 'Uncommon']),
+                      dict(op='merge', id='Grenade', r='Common', src={'where': 'lager'}, dst={'where': 'bag', 'cells': ['A1']},
+                           repair=['Common']),
+                      dict(op='merge', id='Fork', r='Epic', src={'where': 'lager'}, dst={'where': 'tmp'}, repair=[])]
+        calls = []
+
+        def plan():
+            calls.append(1)
+            if len(calls) == 1:
+                raise S.ScrapShort('Schrott reicht nicht: 30 + 0 − 48 < 0', 18, 48, 30)
+            return {'ok': True}
+        with mock.patch.object(app, 'build_plan', side_effect=plan), \
+                mock.patch.object(app, '_scrap_skips') as stash_skips, \
+                mock.patch.object(app, 'set_board') as sb, \
+                mock.patch.object(app, '_wait_plan', return_value=True):
+            self.assertEqual(app._plan_within_budget(), {'ok': True})
+        stash_skips.assert_not_called()                          # Aufwert-Reparaturen allein zu teuer
+        self.assertEqual(sb.call_args[0][0]['no_merge'], [['Rifle', 'Uncommon']])   # Werkbank vor Rucksack, teuer zuerst
+        app.shutdown()
+
+    def test_merge_skips_spare_targets(self):
+        app = S.App(quick_s=0.5, deep_s=0.5, procs=1)
+        app.targets = {'Rifle'}
+        app.merges = [dict(op='merge', id='Rifle', r='Uncommon', src={'where': 'lager'}, dst={'where': 'tmp'},
+                           repair=['Uncommon']),
+                      dict(op='merge', id='Knife', r='Uncommon', src={'where': 'lager'}, dst={'where': 'tmp'},
+                           repair=['Uncommon'])]
+        self.assertEqual(app._merge_skips(1), [('Knife', 'Uncommon')])
         app.shutdown()
 
     def test_other_errors_pass_through(self):
@@ -607,3 +714,70 @@ class VoidKeepTest(unittest.TestCase):
         msg = S.scan_doubt({'items': [], 'stash': [{'id': 'Unknown'}]})
         self.assertIn('Lager-Item nicht erkannt', msg)
         self.assertNotIn('Prüfen', msg)
+
+
+class RepairMultTest(unittest.TestCase):
+    """Reparatur-Faktor gilt in der Planung (Schrottpruefung, Budget, Anzeige), nicht nur in der Anzeige."""
+
+    def setUp(self):
+        self.tmp = __import__('tempfile').TemporaryDirectory()
+        self.p = mock.patch.object(S, 'PREFS_FILE', os.path.join(self.tmp.name, 'prefs.json'))
+        self.p.start()
+        self.app = S.App(quick_s=0.3, deep_s=0.3, procs=1)
+
+    def tearDown(self):
+        self.app.shutdown()
+        self.p.stop()
+        self.tmp.cleanup()
+
+    def test_day_sets_factor_and_effective_prices(self):
+        if not self.app.economy:
+            self.skipTest('keine Preisdaten')
+        base = self.app.economy['repair_base']
+        self.app.set_day(12)                                     # Tag 9-16: x2
+        self.assertEqual(self.app.repair_mult, 2)
+        self.assertEqual(self.app.econ_eff()['repair_base'], 2 * base)
+        st = self.app.state()
+        self.assertEqual(st['repair_mult']['n'], 2)
+        self.assertEqual(st['economy']['repair_base'], 2 * base)
+
+    def test_factor_persists(self):
+        self.app.set_repair_mult(3, 'von F9 gemessen')
+        again = S.App(quick_s=0.3, deep_s=0.3, procs=1)
+        try:
+            self.assertEqual((again.repair_mult, again.repair_mult_src), (3, 'von F9 gemessen'))
+        finally:
+            again.shutdown()
+
+    def test_invalid_values_refused(self):
+        for bad in (0, -1, True, '2', 1000):
+            with self.assertRaises(ValueError):
+                self.app.set_day(bad)
+
+
+class CropTest(unittest.TestCase):
+    """Pruefkarte: echter Ausschnitt der letzten Spielaufnahme je Item (Wunsch Leon 12.12.)."""
+
+    def test_crop_of_cells(self):
+        import io
+
+        import numpy as np
+        from PIL import Image
+        app = S.App(quick_s=0.3, deep_s=0.3, procs=1)
+        try:
+            self.assertIsNone(app.crop_png(['A1']))                 # noch keine Aufnahme
+            a = np.zeros((400, 600, 3), np.uint8)
+            a[100:150, 200:250] = (255, 0, 0)                       # Feld A1 rot
+            app.shot = (a, {'x0': 200, 'y0': 100, 'pitch': 50})
+            im = Image.open(io.BytesIO(app.crop_png(['A1'])))
+            self.assertEqual(im.size, (2 * 68, 2 * 68))             # 50 + 2 x 9 Rand, doppelt
+            self.assertEqual(im.getpixel((im.width // 2, im.height // 2)), (255, 0, 0))
+            wide = Image.open(io.BytesIO(app.crop_png(['A1', 'B1'])))
+            self.assertGreater(wide.width, im.width)
+        finally:
+            app.shutdown()
+
+    def test_crop_route_rejects_bad_names(self):
+        for bad in ('/crop/../x.png', '/crop/a1.png', '/crop/A1;rm.png', '/crop/.png'):
+            self.assertIsNone(S.CROP_RE.match(bad))
+        self.assertTrue(S.CROP_RE.match('/crop/C6-A7-B7.png'))

@@ -45,7 +45,7 @@ PENDING = '_pending'
 TEXTS = ('LIESMICH.txt', 'CHANGELOG.md', 'DRITTANBIETER.txt', 'LIZENZ.txt')
 LICENSE = os.path.join(ROOT, 'LICENSE')
 SOURCE_DIR = 'Quelltext'
-SOURCE_SPEC = (('rechner', ('.py', '.html')), ('ooz', ('.cpp', '.h', '.md', '')), ('werkzeuge', ('.py', '.spec', '.bat',
+SOURCE_SPEC = (('rechner', ('.py', '.html')), ('starter', ('.py',)), ('ooz', ('.cpp', '.h', '.md', '')), ('werkzeuge', ('.py', '.spec', '.bat',
                '.sh', '.txt')))                                   # (Ordner, Endungen); '' = ohne Endung (COPYING)
 SOURCE_FILES = ('CHANGELOG.md', 'LICENSE', 'start.bat')
 LOG = logging.getLogger('make_package')
@@ -266,6 +266,8 @@ def main(argv: list | None = None) -> int:
     ap.add_argument('--app-dir', default=APP_DIR, help='Programmordner (Standard: dist/RucksackRechner)')
     ap.add_argument('--out-dir', default=OUT_DIR, help='Ablage des ZIP (Standard: Ordner oberhalb von rechner/)')
     ap.add_argument('--force', action='store_true', help='vorhandenes ZIP gleicher Version ersetzen')
+    ap.add_argument('--release', action='store_true',
+                    help='dieses ZIP wird veröffentlicht: seine Laufzeit als Bezug für Patches festhalten')
     args = ap.parse_args(argv)
     try:
         _, lines = build_package(args.app_dir, args.out_dir, force=args.force)
@@ -274,6 +276,18 @@ def main(argv: list | None = None) -> int:
         return 1
     for line in lines:
         LOG.info('%s', line)
+    if args.release and os.path.abspath(args.app_dir) != os.path.abspath(APP_DIR):
+        LOG.error('--release nur für den gebauten Programmordner (dist/RucksackRechner)')
+        return 1
+    if args.release:                                     # Bezug fuer Patches
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import patch_basis
+            fp = patch_basis.write_release(args.app_dir)
+            LOG.info('Laufzeit %s… festgehalten (werkzeuge/laufzeit_release.json)', fp['runtime'][:12])
+        except (OSError, ValueError, SystemExit) as e:
+            LOG.error('Laufzeit nicht festgehalten – dieses ZIP NICHT veröffentlichen: %s', e)
+            return 1
     return 0
 
 

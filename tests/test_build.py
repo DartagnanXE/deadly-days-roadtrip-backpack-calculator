@@ -258,3 +258,88 @@ class SkipChainTest(unittest.TestCase):
             b.execute(acts)
         self.assertEqual(ran, ['TreasureChest'])
         self.assertEqual(len(b.skipped), 3)
+
+
+class FocusMouseTest(unittest.TestCase):
+    """Live 12.12.: nach Fokusverlust setzte das Spiel den Zeiger um, der Umbau brach mit „Maus bewegt“ ab."""
+
+    def _builder(self):
+        b = B.Builder.__new__(B.Builder)
+        b.stopped = lambda: False
+        b.hwnd, b.last_pos, b.actions = 1, (1305, 97), 0
+        return b
+
+    def _run(self, cursors):
+        from unittest import mock
+        win = mock.Mock()
+        win.user32.GetForegroundWindow.return_value = 2          # Spiel hat den Fokus verloren
+        b = self._builder()
+        with mock.patch('ctypes.windll', win, create=True), mock.patch.object(B.mouse, 'refocus', return_value=True), \
+                mock.patch.object(B.mouse, 'place'), mock.patch.object(B.mouse, 'cursor', side_effect=cursors), \
+                mock.patch.object(B, 'FOCUS_SETTLE', 0):
+            b._guard()
+
+    def test_game_resets_cursor_once_no_abort(self):
+        self._run([(1404, 140), (1305, 97), (1305, 97)])           # erst versetzt, nach Neusetzen richtig
+
+    def test_cursor_keeps_moving_aborts(self):
+        with self.assertRaises(B.UserStop):
+            self._run([(1404, 140)] * 10)
+
+
+class FocusStopTest(unittest.TestCase):
+    """R4-02: F10 waehrend der Wartezeit nach der Fokus-Rueckholung stoppt sofort."""
+
+    def test_stop_during_focus_wait(self):
+        from unittest import mock
+        win = mock.Mock()
+        win.user32.GetForegroundWindow.return_value = 2
+        b = B.Builder.__new__(B.Builder)
+        stops = iter([False, True])
+        b.stopped = lambda: next(stops, True)
+        b.hwnd, b.last_pos, b.actions = 1, (100, 100), 0
+        with mock.patch('ctypes.windll', win, create=True), mock.patch.object(B.mouse, 'refocus', return_value=True), \
+                mock.patch.object(B.mouse, 'place') as place, mock.patch.object(B, 'FOCUS_SETTLE', 0):
+            with self.assertRaisesRegex(B.UserStop, 'Gestoppt'):
+                b._guard()
+        place.assert_not_called()
+
+
+class RepairScrapTest(unittest.TestCase):
+    """Live 12.12.: Reparaturen kosteten im Spiel ein Vielfaches (Faktor je 8 Tage), der Rechner rechnete x1;
+    der Schrott ging aus, Aufwertungen scheiterten ohne Grund."""
+    ECON = {'repair_base': 12, 'mult': {'Uncommon': 1.5, 'Rare': 2.0}}
+
+    def _b(self, scraps):
+        from unittest import mock
+        b = B.Builder.__new__(B.Builder)
+        b.economy, b.repair_mult, b.learned = self.ECON, 1, []
+        b.on_repair_mult = b.learned.append
+        b._scrap_now = mock.Mock(side_effect=scraps)
+        b._screen = lambda x, y: (x, y)
+        b._guard, b._hold, b._done = mock.Mock(), mock.Mock(), mock.Mock()
+        return b
+
+    def test_not_enough_scrap_skips_without_touching_the_game(self):
+        from unittest import mock
+        b = self._b([30])
+        b.repair_mult = 2                                         # schon gemessen: Uncommon kostet 2 x 18 = 36
+        with mock.patch.object(B.mouse, 'place') as place:
+            with self.assertRaisesRegex(B.NotDone, 'Schrott reicht nicht.*36.*30'):
+                b.repair_if_broken({'id': 'Rifle', 'r': 'Uncommon', 'new': True, 'grab': (1, 1)})
+            # Faktor 1: 18 je Uncommon-Reparatur; mit gelerntem Faktor 2 ist es 36
+        place.assert_not_called()
+
+    def test_learns_real_factor_from_scrap_change(self):
+        from unittest import mock
+        b = self._b([300, 252])                                   # Rare kostet 24 x 2 = 48
+        with mock.patch.object(B.mouse, 'place'):
+            b.repair_if_broken({'id': 'Radar', 'r': 'Rare', 'new': True, 'grab': (1, 1)})
+        self.assertEqual((b.repair_mult, b.learned), (2, [2]))
+
+    def test_repair_without_scrap_change_is_reported(self):
+        from unittest import mock
+        b = self._b([300, 300])
+        with mock.patch.object(B.mouse, 'place'):
+            with self.assertRaisesRegex(B.NotDone, 'nicht gelungen'):
+                b.repair_if_broken({'id': 'Radar', 'r': 'Rare', 'new': True, 'grab': (1, 1)})

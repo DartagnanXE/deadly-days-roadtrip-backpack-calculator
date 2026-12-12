@@ -33,6 +33,9 @@ SCALES = (1.0, 0.8, 0.6)      # Spiel zeichnet manche Symbole kleiner (z. B. Fla
 SCALE_PENALTY = 0.02          # kleine Strafe fuer verkleinerte Darstellung (seltener)
 MAX_PIXELS = 700              # Stichprobe je Vorlage (Laufzeit)
 MIN_PIXELS = 25
+GRAY_MIN = 0.85               # Graustufen-Abgleich abgeschalteter (ausgegrauter) Items: Mindest-Korrelation
+GRAY_LEAD = 0.08              # Vorsprung vor der naechstbesten anderen Vorlage
+LUM = np.array([0.299, 0.587, 0.114], np.float32)
 MIN_SCORE = 0.45              # darunter kein Treffer
 SURE_SCORE = 0.75             # darunter "unsicher"
 SURE_MARGIN = 0.04            # Abstand zum besten anderen Item an denselben Zellen
@@ -711,6 +714,88 @@ def _item_entry(S: np.ndarray, c: dict, index: dict) -> dict:
     return e
 
 
+def _gray_template(t: dict) -> dict:
+    v = t['vals'] @ LUM
+    v = v - v.mean()
+    v3 = np.repeat(v[:, None], 3, axis=1)
+    return {**t, 'vals': v3, 'norm': float(np.sqrt((v3 ** 2).sum())) + 1e-6}
+
+
+def _suspicious(e: dict) -> bool:
+    """Kandidat fuer ein ausgegrautes Item: unbekannt oder unsicher mit einer Kachelfarbe ausserhalb seiner Stufen."""
+    return e.get('unsure') and (e['id'] == 'Unknown' or bool(e.get('rarity_note')))
+
+
+def _gray_cover(Sg: np.ndarray, comp: set, temps: list, gtemps: dict) -> list:
+    """Verdaechtige Zellgruppe mit Vorlagen in Graustufen abdecken (gierig nach Korrelation, ohne Ueberlappung)."""
+    cands = []
+    for ti, t in enumerate(temps):
+        tc = [tuple(c) for c in t['cells']]
+        if len(tc) > len(comp):
+            continue
+        tx, ty = min(tc, key=lambda p: (p[1], p[0]))
+        for cx, cy in comp:
+            anc = (cx - tx, cy - ty)
+            cells = frozenset((x + anc[0], y + anc[1]) for x, y in tc)
+            if not cells <= comp:
+                continue
+            if ti not in gtemps:
+                gtemps[ti] = _gray_template(t)
+            sc = float(_ncc_at(Sg, gtemps[ti], np.array([anc]))[0])
+            cands.append((sc, ti, cells))
+    cands.sort(key=lambda c: -c[0])
+    out, used = [], set()
+    for sc, ti, cells in cands:
+        if sc < GRAY_MIN or cells & used:
+            continue
+        rival = max((c[0] for c in cands if c[2] == cells and temps[c[1]]['id'] != temps[ti]['id']), default=0.0)
+        if sc - rival < GRAY_LEAD:
+            continue
+        out.append((sc, temps[ti], cells))
+        used |= cells
+    return out
+
+
+def gray_pass(S: np.ndarray, items: list, index: dict, temps: list) -> list:
+    """Vom Spiel abgeschaltete Items (live 12.12.2026: zwei Magnete und die Teslaspule ausgegraut, rotes „−“):
+    Kachel grau, Symbol entsaettigt. Der Farbabgleich findet sie nicht (unbekannt oder falsches Item in
+    „Gewoehnlich“). Fuer alle Items: verdaechtige Zellen in Graustufen gegen jede Vorlage pruefen. Treffer bekommen
+    disabled=True; die Seltenheit ist am Bild nicht ablesbar (unsure, der Server uebernimmt sie vom vorigen Stand)."""
+    sus = [e for e in items if _suspicious(e)]
+    if not sus:
+        return items
+    cells = {cell_index(c) for e in sus for c in e['cells']}
+    comps, seen = [], set()
+    for start in cells:                                  # zusammenhaengende Gruppen (4er-Nachbarschaft)
+        if start in seen:
+            continue
+        comp, todo = set(), [start]
+        seen.add(start)
+        while todo:
+            x, y = todo.pop()
+            comp.add((x, y))
+            for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if n in cells and n not in seen:
+                    seen.add(n)
+                    todo.append(n)
+        comps.append(comp)
+    Sg = (S[..., :3] @ LUM)[..., None].repeat(3, axis=2)
+    gtemps, found = {}, []
+    for comp in comps:
+        found += _gray_cover(Sg, comp, temps, gtemps)
+    if not found:
+        return items
+    taken = set().union(*[f[2] for f in found])
+    keep = [e for e in items if not ({cell_index(c) for c in e['cells']} & taken)]
+    for sc, t, cells in found:
+        ladder = index[t['id']].get('ladder') or ['Common']
+        keep.append({'id': t['id'], 'r': ladder[0], 'cells': _sort_cells(cells), 'conf': round(min(sc, 1.0), 3),
+                     'unsure': True, 'rot': t['k'], 'disabled': True,
+                     'note': 'vom Spiel abgeschaltet (grau) – Seltenheit nicht sichtbar'})
+    # Reste einer aufgeloesten Gruppe, die nicht abgedeckt wurden, bleiben unbekannt
+    return keep
+
+
 def detect(img, icon_dir: str = ICON_DIR, strict: bool = True, coop: bool | None = None) -> dict | None:
     """Erkennt Raster und Items. Ohne sichtbares Inventar: None (server.py meldet dann "Inventar nicht
     sichtbar"). coop: Koop-Ansicht suchen (None = Schalter detect_grid.set_coop_detect, Standard aus)."""
@@ -734,6 +819,7 @@ def detect(img, icon_dir: str = ICON_DIR, strict: bool = True, coop: bool | None
         c0, r0 = min(grp)
         items.append({'id': 'Unknown', 'r': (cell_rarities(S, c0, r0) or ['Common'])[0], 'cells': _sort_cells(grp),
                       'conf': 0.0, 'unsure': True, 'note': 'kein Symbol erkannt'})
+    items = gray_pass(S, items, index, temps)            # ausgegraute (abgeschaltete) Items, alle Vorlagen
     items.sort(key=lambda e: (cell_index(e['cells'][0])[1], cell_index(e['cells'][0])[0]))
     from . import detect_stash as DS                    # spaet: detect_stash importiert dieses Modul
     sv = DS.detect(a, g['grid']['pitch'], panel, index, temps, img8=img8) if panel else None

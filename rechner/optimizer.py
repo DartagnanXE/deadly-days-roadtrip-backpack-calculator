@@ -37,6 +37,7 @@ STRUCT_STARTS = ((2, 'wurf'), (5, 'anker'))   # Methode 1: Prozess -> strukturie
 STRUCT_BUDGET = 0.15       # s Hoechstzeit je Konstruktion (gemessen < 50 ms); laenger -> aktuelle Anordnung
 POOL_ALTS = 0              # Methode 2: alternative Linien je Feinstufe (je ein Prozess; 0 = aus).
 #                            Aus: im 15-s-Vergleich kein Gewinn (r4_umsetzung.md); mit 2 einschaltbar
+PARENT_CHECK = 2.0         # s: so oft prueft ein wartender Prozess, ob das Hauptprogramm noch lebt
 POOL_MARGIN = 0.03         # Alternative nur innerhalb lval(Bestwert) - POOL_MARGIN
 SHAPE_W = 0.0002           # leichte Wertung der Flaechenform (expansions.shape_quality 0..1): Gleichstand -> kompakt
 
@@ -372,8 +373,12 @@ def _worker(wid, board, weights, task_q, out_q, stop):
     st = M.load_board(board)
     ref = M.resolve_ambiguous(st['insts'], st['place'], st['cellset'], weights, M.known_rot(board))
     done_iters = 0
+    stop = _StopOrOrphan(stop)                          # laufende Suche endet auch, wenn das Hauptprogramm stirbt
     while True:
-        task = task_q.get()
+        task = _next_task(task_q)
+        if task is ORPHAN:
+            out_q.cancel_join_thread()                  # niemand liest mehr: nicht auf das Leeren der Pipe warten
+            return
         if task is None:
             return
         try:
@@ -381,6 +386,43 @@ def _worker(wid, board, weights, task_q, out_q, stop):
         except Exception:  # Fehler sichtbar machen statt still die Startanordnung zu liefern
             out_q.put(('error', wid, traceback.format_exc(), None, None, None))
             return
+
+
+def _parent_gone():
+    """True, wenn das Hauptprogramm nicht mehr lebt (hart beendet oder abgestuerzt)."""
+    par = mp.parent_process()
+    return par is not None and not par.is_alive()
+
+
+ORPHAN = object()          # _next_task: Hauptprogramm tot
+
+
+def _next_task(task_q, wait=PARENT_CHECK):
+    """Naechster Auftrag, None (regulaeres Ende) oder ORPHAN. Wartet nie unbegrenzt: Stirbt das Hauptprogramm, endet
+    der Prozess statt fuer immer auf einen Auftrag zu warten (sonst bleiben verwaiste Prozesse mit ~40 MB je Prozess)."""
+    while True:
+        try:
+            return task_q.get(timeout=wait)
+        except queue.Empty:
+            if _parent_gone():
+                return ORPHAN
+
+
+class _StopOrOrphan:
+    """Stop-Signal fuer die Suche: gesetzt, wenn das Hauptprogramm stoppt ODER nicht mehr lebt (hoechstens alle
+    PARENT_CHECK Sekunden geprueft, die Suche fragt sehr oft)."""
+
+    def __init__(self, stop):
+        self._stop, self._next, self._gone = stop, 0.0, False
+
+    def is_set(self):
+        if self._stop.is_set():
+            return True
+        now = time.monotonic()
+        if now >= self._next:
+            self._next = now + PARENT_CHECK
+            self._gone = _parent_gone()
+        return self._gone
 
 
 def _run_task(wid, task, st, ref, weights, out_q, stop, done_iters):

@@ -8,6 +8,16 @@ Update per Knopfdruck, ohne Neuinstallation.
   Herausgebers und jede Datei, startet neu und tauscht nur die geänderten Programmdateien. Einstellungen, Builds und
   Spieldaten bleiben. Ohne Internet: „Patch aus Datei“. Startet eine neue Version nicht, geht der Rechner beim
   nächsten Start automatisch auf die vorige zurück.
+- Uran (und andere 1×1-Items, deren Symbol die ganze Kachel füllt) wird wieder erkannt. Vorher galten diese Felder als
+  „kein Rucksackfeld“, das Item fehlte ohne Warnung.
+- Mehr Platz für den Rucksack: Der Bericht des letzten F9-Laufs steht nicht mehr über dem Rucksack, sondern öffnet
+  sich über „Letzter Lauf“ oben rechts; der gelbe Lauf-Balken erscheint nur noch, solange F9 läuft. Jetzt/Plan/Beide
+  sitzt oben in der Leiste. Verbindungen werden immer angezeigt (kein Schalter mehr), der Hinweis zum Bestätigen-Knopf
+  entfällt.
+- Das Update ist gegen Abbrüche gesichert: Fällt mitten im Einspielen der Strom aus oder stürzt etwas ab, stellt der
+  nächste Start einen lauffähigen Stand her. Ein Virenscanner, der Dateien kurz sperrt, bringt es nicht aus dem Tritt.
+- Rechenprozesse beenden sich jetzt selbst, wenn das Hauptprogramm abstürzt oder hart beendet wird. Vorher
+  blieben bis zu 8 unsichtbare Prozesse (je ~40 MB) im Task-Manager hängen.
 - Läuft der Rechner im Browser statt im eigenen Fenster, steht oben der Grund (z. B. WebView2 fehlt) und die Abhilfe.
 
 ## 1.1.0 – 12.12.2026

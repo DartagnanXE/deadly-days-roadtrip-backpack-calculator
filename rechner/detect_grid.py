@@ -30,6 +30,7 @@ TILE_TOL = 40.0                  # Farbabstand Kachel (Glanzverlauf, Weichzeichn
 # Character-Braun liegt nahe am Taschenbraun, Special (Farbe nicht gemessen, NEEDS_REVIEW) nahe an Grau
 # und am Taschenrand -> enger.
 NARROW_TOL = {'Character': 14.0, 'Special': 14.0}
+EDGE_TILE_MIN = 0.5        # Randstreifen einer Zelle: so viel Kachelfarbe = Item, auch wenn das Symbol innen alles deckt
 TILE_STRIDE = 4                  # Raster fuer die grobe Kachelmaske in bag_region
 REGION_GROW = 1.3                # mit Kacheln so viel groesser: Tasche war ohne Kacheln zerfallen
 GLOSS = 0.4                      # Glanzverlauf: Kachelfarbe bis zu 40 % Richtung Weiss
@@ -322,6 +323,14 @@ def classify_cell(a: np.ndarray, x: float, y: float, pitch: float) -> str:
     if ring_outline > 0.5 and inner_bag > 0.6:
         return 'empty'
     if tile_fraction(inner) >= 0.25:
+        return 'item'
+    # Grosses Symbol (z. B. Uran, Speziell 1x1) verdeckt fast den ganzen Innenbereich: der Kachelhintergrund bleibt
+    # am Rand sichtbar. Gemessen 12.12.: Uran-Rand 0,89 Kachelfarbe, alle 1508 echten Nicht-Felder aus 35 Bildern 0,0.
+    band = np.ones(c.shape[:2], bool)
+    band[:r] = band[-r:] = False
+    band[:, :r] = band[:, -r:] = False
+    band[ins:-ins, ins:-ins] = False
+    if tile_fraction(c[band]) >= EDGE_TILE_MIN:
         return 'item'
     return 'out'
 

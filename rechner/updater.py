@@ -14,6 +14,7 @@ import os
 import shutil
 import ssl
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 import zipfile
@@ -25,6 +26,7 @@ RELEASES_PAGE = f'https://github.com/{REPO}/releases/latest'
 ALLOWED_HOSTS = {'api.github.com', 'github.com', 'objects.githubusercontent.com',
                  'release-assets.githubusercontent.com'}
 ASSETS = ('manifest.json', 'manifest.sig', 'patch.zip')
+ZIP_METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)   # BZIP2/LZMA: Entpack-Speicher nicht vorab begrenzt
 LIMITS = {'manifest.json': 512 * 1024, 'manifest.sig': 64, 'patch.zip': 24 * 1024 * 1024, 'api': 512 * 1024}
 TIMEOUT = 20
 
@@ -103,14 +105,16 @@ def stage(root: str, manifest: bytes, sig: bytes, patch: bytes, current: str) ->
     if not _newer(m['version'], current):
         raise UpdateCheckError(f'Version {m["version"]} ist nicht neuer als {current}')
     P = A.paths(root)
+    if A.read_state(P).get('probation'):
+        raise UpdateCheckError('Erst muss sich die gerade eingespielte Version bewähren (einmal normal starten)')
     if A.runtime_id(P) != m['runtime']:
         raise UpdateCheckError('Dieses Update braucht eine neue Grundversion: bitte das komplette ZIP laden')
     want = {f['path']: f for f in m['files']}
-    tmp = P['ready'] + '.tmp'
-    shutil.rmtree(tmp, ignore_errors=True)
-    os.makedirs(os.path.join(tmp, 'files'))
+    os.makedirs(P['upd'], exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix='bereit.', dir=P['upd'])     # je Anfrage ein eigener Ordner
     changed = 0
     try:
+        os.makedirs(os.path.join(tmp, 'files'))
         with zipfile.ZipFile(io.BytesIO(patch)) as z:
             for info in z.infolist():
                 name = info.filename
@@ -118,6 +122,8 @@ def stage(root: str, manifest: bytes, sig: bytes, patch: bytes, current: str) ->
                     continue
                 if name not in want:
                     raise UpdateCheckError(f'Unerwartete Datei im Patch: {name}')
+                if info.compress_type not in ZIP_METHODS:
+                    raise UpdateCheckError(f'Unerwartete Kompression im Patch: {name}')
                 f = want[name]
                 if info.file_size != f['size']:
                     raise UpdateCheckError(f'Größe passt nicht: {name}')
@@ -141,8 +147,7 @@ def stage(root: str, manifest: bytes, sig: bytes, patch: bytes, current: str) ->
             f.write(manifest)
         with open(os.path.join(tmp, 'manifest.sig'), 'wb') as f:
             f.write(sig)
-        shutil.rmtree(P['ready'], ignore_errors=True)
-        os.replace(tmp, P['ready'])
+        _publish(P, tmp)
     except (zipfile.BadZipFile, KeyError) as e:
         shutil.rmtree(tmp, ignore_errors=True)
         raise UpdateCheckError(f'Patch-Datei beschädigt: {e}') from e
@@ -151,6 +156,24 @@ def stage(root: str, manifest: bytes, sig: bytes, patch: bytes, current: str) ->
         raise
     LOG.info('Update %s bereitgelegt: %d geänderte Dateien', m['version'], changed)
     return dict(version=m['version'], changed=changed, total=len(want))
+
+
+def _publish(P, tmp: str):
+    """Neues Staging an die Stelle von bereit/: altes erst beiseite (Umbenennen), dann tauschen, dann loeschen.
+    Scheitert der Tausch, kommt das alte zurueck; nie ein halb geloeschtes bereit/."""
+    old = None
+    if os.path.exists(P['ready']):
+        old = tempfile.mkdtemp(prefix='bereit.alt.', dir=P['upd'])
+        os.rmdir(old)
+        os.replace(P['ready'], old)
+    try:
+        os.replace(tmp, P['ready'])
+    except OSError:
+        if old:
+            os.replace(old, P['ready'])
+        raise
+    if old:
+        shutil.rmtree(old, ignore_errors=True)
 
 
 def download_and_stage(root: str, current: str) -> dict:
@@ -170,7 +193,17 @@ def stage_from_file(root: str, blob: bytes, current: str) -> dict:
             names = set(z.namelist())
             if not set(ASSETS) <= names:
                 raise UpdateCheckError('Datei ist kein Rucksack-Rechner-Patch (manifest.json/manifest.sig/patch.zip fehlen)')
-            parts = {n: z.read(n) for n in ASSETS}
+            parts = {}
+            for n in ASSETS:                                 # dieselben Grenzen wie beim Download, vor dem Entpacken
+                if z.getinfo(n).compress_type not in ZIP_METHODS:
+                    raise UpdateCheckError(f'{n}: unerwartete Kompression')
+                if z.getinfo(n).file_size > LIMITS[n]:
+                    raise UpdateCheckError(f'{n} ist zu groß für einen Patch')
+                with z.open(n) as f:
+                    data = f.read(LIMITS[n] + 1)
+                if len(data) > LIMITS[n]:
+                    raise UpdateCheckError(f'{n} ist zu groß für einen Patch')
+                parts[n] = data
     except zipfile.BadZipFile as e:
         raise UpdateCheckError('Datei ist keine ZIP-Datei') from e
     return stage(root, parts['manifest.json'], parts['manifest.sig'], parts['patch.zip'], current)

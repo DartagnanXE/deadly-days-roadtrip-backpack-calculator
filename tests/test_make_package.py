@@ -92,6 +92,7 @@ class Inhalt(Fixture):
         self.assertFalse([n for n in names if n.lower().endswith('.png')])
         self.assertIn('Quelltext/rechner/spielort.py', names)
         self.assertIn('Quelltext/ooz/COPYING', names)
+        self.assertIn('Quelltext/starter/apply.py', names)         # make_patch.py importiert starter
         self.assertFalse([n for n in names if n.startswith('Quelltext/') and ('/tests/' in n or n.endswith('.json'))])
         text = '\n'.join(lines)
         self.assertIn('logs/', text)

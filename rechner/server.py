@@ -70,9 +70,20 @@ REFINE_PASSES = 2
 REFINE_MIN_GAIN = 0.05
 SWEEP_WAIT_S = 60.0             # F9 wartet hoechstens so lange auf einen laufenden F8-Durchlauf (gemeinsame Maus)
 RESCUE_CANDS = 3                # so viele Waffen hoechstens suchen, wenn der Rucksack ohne Waffe bleibt
-BUDGET_TRIES = 2                # F9: so oft kaputte Items ausschliessen und neu rechnen, wenn Schrott fehlt
+BUDGET_TRIES = 8                # F9: so oft Aufwertungen/kaputte Items weglassen und neu rechnen, wenn Schrott fehlt
+
+
+class ScrapShort(ValueError):
+    """Plan kostet mehr Schrott, als da ist. deficit = fehlender Betrag, merge_cost = Reparaturen fuers Aufwerten,
+    budget = Schrott + Verkaufserloes (fuer die Auswahl, worauf F9 verzichtet)."""
+
+    def __init__(self, text, deficit, merge_cost, budget):
+        super().__init__(text)
+        self.deficit, self.merge_cost, self.budget = deficit, merge_cost, budget
 BUILD_RE = re.compile(r'^/builds/([0-9]{8}_[0-9]{6}(?:_[0-9]+)?)(\.html)?$')
 ICON_RE = re.compile(r'^/icons/([A-Za-z0-9_]{1,80})\.png$')
+CROP_RE = re.compile(r'^/crop/((?:[A-Z][0-9]{1,2})(?:-[A-Z][0-9]{1,2}){0,11})\.png$')   # Felder des Rucksacks
+CROP_ZOOM = 2                   # Ausschnitt in der Pruefkarte: doppelte Groesse (Pixel-Optik bleibt scharf)
 MAX_BODY = 1_000_000
 UPDATE_FILE_MAX = 40_000_000                   # „Patch aus Datei“ (base64 in JSON)
 QUICK_S, DEEP_S, PROCS = 15.0, 105.0, 8   # 15 s schnelle Runde + 105 s Vertiefung = 2 min
@@ -82,6 +93,7 @@ ST_IDLE = 'Bereit. Im Spiel das Inventar öffnen und F8 drücken.'
 ITEM_STATES = ('auto', 'sell', 'keep', 'collect')   # „Meine Items“: genau ein Zustand je Item
 ST_NO_DETECT = 'Erkennung nicht verfügbar'
 ST_NO_INV = 'Inventar nicht sichtbar'
+RESTART_EXIT_S = 8.0       # s: spaetestens dann endet der alte Prozess beim Update-Neustart
 DIAG_TRIGGERS = ('nicht sichtbar', 'Keine Aufnahme', 'Spiel nicht gefunden', 'Spielfenster zu klein', 'Spielphase läuft')
 BR_RUN, BR_DONE, BR_HALT, BR_FAIL = 'läuft', 'fertig', 'angehalten', 'fehler'   # build_result['status'] (F9)
 
@@ -348,6 +360,10 @@ def _lex_marks_note(item_id):
     if item_id == M.CHEST:
         return ('Markiert ihre ganzen Zeilen und Spalten bis zum Rand (im Spiel gesehen). Liegt eine zweite '
                 'Schatzkiste in einer davon, verlieren beide ihren Effekt – nie zwei Kisten in gleicher Zeile/Spalte.')
+    if item_id == 'Magnet':
+        return ('Markiert dynamisch – die Spieldaten enthalten kein festes Muster. Der Rechner nimmt vorsichtig Strahlen '
+                'in alle 8 Richtungen an: Liegt ein zweiter Magnet darauf, schaltet das Spiel ihn ab – nie zwei '
+                'Magnete in einer Linie (die Markierung wirkt auf nichts sonst).')
     if item_id == M.GEAR:
         return ('Markiert die beiden diagonalen Eckfelder. Rechner: die markierten AUSLÖSBAREN Items lösen gemeinsam '
                 'aus – jedes so oft wie alle der Kette zusammen; Zahnräder mit gemeinsamem Item verbinden ihre Ketten.')
@@ -475,7 +491,9 @@ def scan_doubt(board: dict | None) -> str | None:
     items, stash = board.get('items') or [], board.get('stash') or []
     bag_unknown = sum(1 for i in items if _unknown(i))
     lager_unknown = sum(1 for e in stash if _unknown(e))
-    unsure = sum(1 for i in items if i.get('unsure') and not _unknown(i))
+    # Ausgegraute (vom Spiel abgeschaltete) Items: Item und Platz sicher, nur die Seltenheit ist nicht sichtbar und
+    # wirkt nicht (abgeschaltet) -> sperren F9 nicht (live 12.12.: 2 graue Magnete + 1 unsicher = gesperrt)
+    unsure = sum(1 for i in items if i.get('unsure') and not _unknown(i) and not i.get('disabled'))
     fix = 'Inventar im Bus ganz öffnen, Overlays aus, dann F8. Oder unter „Prüfen“ von Hand berichtigen.'
     if bag_unknown:
         what = 'ein unbekanntes Item' if bag_unknown == 1 else f'{bag_unknown} unbekannte Items'
@@ -770,6 +788,9 @@ class App:
         self.auto_status = ''
         self._sweep_lock = threading.Lock()
         self._build_lock = threading.Lock()
+        self._update_lock = threading.Lock()             # Update laden/einlesen/Neustart nie gleichzeitig
+        self.boot = os.urandom(8).hex()                  # Kennung dieses Starts (steht in der ausgelieferten Seite)
+        self._restarting = False
         self.halt = threading.Event()      # Stopp-Knopf / F10: bricht F8 und F9 ab
         self.never_sell = _load_never()
         self.targets = _load_targets()    # Zielwaffen sammeln (dauerhaft)
@@ -789,6 +810,11 @@ class App:
         self.build_result = None          # F9: Vorher/Nachher des letzten Umbaus (bleibt bis zum naechsten Umbau)
         self.detect_seq = 0               # zaehlt uebernommene Erkennungen (F9: 'nachher' nur aus einem Scan nach dem Umbau)
         self.economy = _load_economy()
+        # Reparatur-Faktor des Spiels (alle 8 Tage +1, live 12.12.: Tag >= 9, Rechner rechnete x1 -> F9 lief ohne
+        # Schrott in gescheiterte Aufwertungen). Gemessen von F9 an der echten Schrottanzeige oder aus dem Spieltag.
+        _rm = _load_prefs().get('repair_mult') or {}
+        self.repair_mult = int(_rm.get('n') or 1) if isinstance(_rm, dict) else 1
+        self.repair_mult_src = (_rm.get('src') if isinstance(_rm, dict) else None) or 'Standard'
         self.scale_mode = self._init_scale_mode()
         # F9 transparent: Fortschritt (run_track -> state['run']), „Nur planen“ (gespeichert) und Nachbau-Liste.
         # Frische Installation (keine einstellungen.json) -> Erststart-Karte und F9 zeigt nur die Anleitung;
@@ -948,6 +974,7 @@ class App:
             if img is None:
                 return self._set_status(f'Keine Aufnahme: {why}')
             res = detect_items.detect(img)
+            self._keep_shot(img, res)                    # fuer die Pruefkarte: echter Ausschnitt je Item
         except Exception as e:  # Erkennung ist fremder Code; Fehler sichtbar machen, Server laeuft weiter
             LOG.exception('Erkennung fehlgeschlagen')
             return self._set_status(f'Erkennung fehlgeschlagen: {e}')
@@ -956,7 +983,7 @@ class App:
         if res is None:
             return self._set_status(importlib.import_module(__package__ + '.phase').no_inventory_reason(img))
         try:
-            self.apply_detection(res)
+            self.apply_detection(res, keep_diag=True)    # Diagnose gehoert zu genau diesem Bild: behalten
         except ValueError as e:
             return self._set_status(f'Erkanntes Feld unbrauchbar: {e}')
         return self.status
@@ -970,8 +997,11 @@ class App:
                 win, autocap.scale_info(size, self.scale_mode, autocap.last_bars()), img, res, why)
             if not diag['ok']:
                 LOG.warning('Diagnose: %s – %s', diag['cause'], diag['fix'])
-        except Exception:  # Diagnose ist Zusatz: nur ins Log
+        except Exception:  # Diagnose ist Zusatz: nur ins Log; eine alte Diagnose gilt fuer dieses Bild nicht
             LOG.exception('Diagnose fehlgeschlagen')
+            with self.lock:
+                self.diag = None
+                self.rev += 1
             return
         with self.lock:
             self.diag, self.diag_t = diag, time.monotonic()
@@ -988,7 +1018,7 @@ class App:
             from starter import apply as A
             P = A.paths(root)
             st = A.read_state(P)
-            out.update(ready=os.path.isdir(P['ready']), probation=bool(st.get('probation')),
+            out.update(ready=os.path.isfile(os.path.join(P['ready'], 'manifest.json')), probation=bool(st.get('probation')),
                        message=(A.LAST or {}).get('message') or st.get('message') or '')
         except ImportError:
             out.update(available=False, message='Starter ohne Update-Funktion (altes Voll-ZIP)')
@@ -1003,15 +1033,25 @@ class App:
             if action == 'check':
                 info = UPD.check(__version__)
                 return {k: v for k, v in info.items() if not k.startswith('_')}
-            if action == 'download':
-                return UPD.download_and_stage(root, __version__)
-            if action == 'file':
-                import base64
-                blob = base64.b64decode(str(body.get('data') or ''), validate=True)
-                return UPD.stage_from_file(root, blob, __version__)
+            from starter import apply as A
+            if action != 'check' and not A.holds_lock():
+                raise ValueError('Update nur im zuerst gestarteten Fenster des Rechners möglich')
+            if action in ('download', 'file'):
+                if not self._update_lock.acquire(blocking=False):
+                    raise ValueError('Ein Update wird gerade schon geladen')
+                try:
+                    if action == 'download':
+                        return UPD.download_and_stage(root, __version__)
+                    import base64
+                    blob = base64.b64decode(str(body.get('data') or ''), validate=True)
+                    return UPD.stage_from_file(root, blob, __version__)
+                finally:
+                    self._update_lock.release()
             if action == 'confirm':
-                from starter import apply as A
-                A.confirm(root)
+                if body.get('boot') != self.boot:            # alter Browsertab einer frueheren Version
+                    raise ValueError('Seite stammt von einem früheren Start – neu laden')
+                if not A.confirm(root, __version__):
+                    raise ValueError('Bestätigung nicht gespeichert – wird wiederholt')
                 return self.update_state()
             if action == 'restart':
                 return self._update_restart(root)
@@ -1021,11 +1061,33 @@ class App:
 
     def _update_restart(self, root):
         """Neu starten, damit der Starter das bereitgelegte Update einspielt. Nicht waehrend F8/F9."""
-        if self._build_lock.locked() or self._sweep_lock.locked():
-            raise ValueError('Gerade läuft F8 oder F9 – erst danach neu starten')
+        # Dieselben Sperren wie F8/F9 reservieren und behalten (der Prozess endet gleich): danach startet kein
+        # F8/F9 mehr, das os._exit mitten im Lauf treffen koennte.
+        held = []
+        for lock in (self._update_lock, self._build_lock, self._sweep_lock):
+            if not lock.acquire(blocking=False):
+                for h in held:
+                    h.release()
+                raise ValueError('Gerade läuft F8, F9 oder ein Update-Download – erst danach neu starten')
+            held.append(lock)
         import subprocess
         flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
-        subprocess.Popen([sys.executable], cwd=root, creationflags=flags, close_fds=True)   # wartet auf unsere Sperre
+        self._restarting = True                          # vor allem anderen: gehaltene Sperre ist kein F9-Lauf
+        # Harter Ausstieg unabhaengig vom Fenster und von allem, was danach blockieren koennte (Fenster, Logging):
+        # der Prozess endet sicher, die Sperre wird frei, der neue Prozess spielt das Update ein.
+        killer = threading.Timer(RESTART_EXIT_S, os._exit, args=(0,))
+        killer.daemon = True
+        try:
+            subprocess.Popen([sys.executable], cwd=root, creationflags=flags, close_fds=True)   # wartet auf unsere Sperre
+        except OSError as e:
+            self._restarting = False
+            for h in held:
+                h.release()
+            raise ValueError(f'Neustart nicht möglich: {e}') from e
+        try:
+            killer.start()
+        except RuntimeError:                             # kein Thread moeglich: sofort gehen, Kind wartet auf Sperre
+            os._exit(0)
         LOG.info('Neustart fuer Update angestossen')
 
         def leave():
@@ -1037,8 +1099,11 @@ class App:
             except Exception:  # Browserbetrieb: kein Fenster
                 LOG.debug('kein Fenster zu schliessen')
             time.sleep(4)
-            os._exit(0)                                  # Sperre frei: der neue Prozess spielt das Update ein
-        threading.Thread(target=leave, daemon=True).start()
+            os._exit(0)
+        try:
+            threading.Thread(target=leave, daemon=True).start()
+        except RuntimeError:                             # Fenster bleibt; der Notausstieg-Timer beendet den Prozess
+            LOG.warning('Schliess-Thread nicht startbar, Notausstieg folgt')
         return dict(restarting=True)
 
     def diagnose_now(self):
@@ -1064,7 +1129,7 @@ class App:
             if self.views is None and self.loaded is not None:
                 self.views = self._build_views()
             views = self.views
-            never, keep, cap, econ, scrap = set(self.never_sell), set(self.keep_once), self.lager_cap, self.economy, self.scrap
+            never, keep, cap, econ, scrap = set(self.never_sell), set(self.keep_once), self.lager_cap, self.econ_eff(), self.scrap
             never |= must_ids(self.board, getattr(self, "void_keep", {}))   # Pflicht-Items nie verkaufen, auch wenn sie nicht passen
             targets, excluded = set(self.targets), set(self.excluded)
             merges, info = list(self.merges), (self.board or {}).get('stash_info') or {}
@@ -1091,11 +1156,19 @@ class App:
             LOG.warning('F9: %s', warn)
         if econ and scrap is not None:                   # Schrott hart pruefen, inkl. Reparaturen fuers Aufwerten
             m = econ['mult']
-            gain = sum(round(econ['sell_base'] * m.get(r, 0)) for _, r in plan['sell'] + plan['sell_after'])
+            val = lambda lst: sum(round(econ['sell_base'] * m.get(r, 0)) for _, r in lst)   # noqa: E731
+            first, late = val(plan['sell']), val(plan['sell_after'])
+            bag_rep = UP.repair_cost([g for g in merges if g['dst']['where'] == 'bag'], econ) or 0
             cost = (sum(round(econ['repair_base'] * m.get(i['r'], 0)) for i in views['optimal']['items']
                         if i.get('from_stash') and i.get('new')) + (UP.repair_cost(merges, econ) or 0))
-            if scrap + gain - cost < 0:
-                raise ValueError(f'Schrott reicht nicht: {scrap} + {gain} − {cost} < 0')
+            # Reihenfolge wie build.actions: Verkaeufe -> Aufwerten im Rucksack -> Raeumen + spaete Verkaeufe -> Rest
+            merge_cost = UP.repair_cost(merges, econ) or 0
+            if scrap + first - bag_rep < 0:
+                raise ScrapShort(f'Schrott reicht nicht für die ersten Aufwertungen: {scrap} + {first} − {bag_rep} < 0',
+                                 bag_rep - scrap - first, merge_cost, scrap + first)
+            if scrap + first + late - cost < 0:
+                raise ScrapShort(f'Schrott reicht nicht: {scrap} + {first + late} − {cost} < 0',
+                                 cost - scrap - first - late, merge_cost, scrap + first + late)
         plan['merges'] = merges
         return plan
 
@@ -1155,12 +1228,23 @@ class App:
         for attempt in range(BUDGET_TRIES + 1):
             try:
                 return self.build_plan()
-            except ValueError as e:
-                if 'Schrott reicht nicht' not in str(e) or attempt == BUDGET_TRIES:
+            except ScrapShort as e:
+                if attempt == BUDGET_TRIES:
                     raise
-                skips = self._scrap_skips()
+                # Nie „unmoeglich“ melden: erst Aufwertungen weglassen, deren Reparaturen allein schon zu teuer sind,
+                # dann kaputte Lager-Items im Lager lassen; neu rechnen. Ohne jede Reparatur ist jeder Plan machbar.
+                skips = [] if e.merge_cost > e.budget else self._scrap_skips()
                 if not skips:
-                    raise
+                    mskips = self._merge_skips(e.deficit)
+                    if not mskips:
+                        raise
+                    names = [f'{M.item_name(i)} ({r})' for i, r in mskips]
+                    LOG.info('Schrott-Budget: %s – lasse Aufwerten weg: %s', e, names)
+                    self._set_sweep(f'F9: Schrott reicht nicht – lasse Aufwerten weg: {", ".join(names)}; rechne neu …')
+                    self._skip_merges(mskips)
+                    if not self._wait_plan(PLAN_WAIT_S):
+                        raise ValueError('kein Plan zustande gekommen') from e
+                    continue
                 with self.lock:
                     names = [M.item_name(self.board['stash'][n]['id']) for n in skips]
                 LOG.info('Schrott-Budget: %s – bleiben im Lager: %s', e, names)
@@ -1169,11 +1253,38 @@ class App:
                 if not self._wait_plan(PLAN_WAIT_S):
                     raise ValueError('kein Plan zustande gekommen') from e
 
+    def _merge_skips(self, deficit):
+        """Aufwertungen (id, Seltenheit), auf die F9 verzichtet, bis deficit Schrott frei ist. Zuerst Werkbank-
+        Aufwertungen ohne Zielwaffe, dann solche im Rucksack; Zielwaffen und Prioritaets-Items zuletzt. Innerhalb:
+        teuerste Reparatur zuerst (wenige, grosse Einsparungen statt vieler kleiner)."""
+        with self.lock:
+            merges, econ, targets = list(self.merges), self.econ_eff(), set(self.targets)
+        cost = lambda mg: UP.repair_cost([mg], econ) or 0  # noqa: E731
+        cand = [mg for mg in merges if mg.get('repair') and cost(mg) > 0]
+        cand.sort(key=lambda mg: (mg['id'] in targets or mg['id'] in PRIO_ITEMS, mg['dst']['where'] == 'bag', -cost(mg)))
+        out, freed = [], 0
+        for mg in cand:
+            if freed >= deficit:
+                break
+            out.append((mg['id'], mg['r']))
+            freed += cost(mg)
+        return out
+
+    def _skip_merges(self, items):
+        """Mehrere Aufwertungen fuer diesen Lauf weglassen und einmal neu rechnen (wie skip_merge)."""
+        with self.lock:
+            board = self.board
+        if board is None:
+            return
+        self.run_skips = set(getattr(self, 'run_skips', None) or ()) | {tuple(x) for x in items}
+        skip = sorted({tuple(x) for x in board.get('no_merge') or []} | {tuple(x) for x in items})
+        self.set_board({**_raw_board(board), 'no_merge': [list(x) for x in skip]}, source='replan')
+
     def _scrap_skips(self):
         """Lager-Indizes in self.board (roh), die laut Schrott-Budget im Lager bleiben (Abbildung ueber list_y)."""
         with self.lock:
             up, loaded, plan = self.board_up['stash'], self.loaded, self.plan
-            econ, scrap, merges, weights = self.economy, self.scrap or 0, list(self.merges), self._eval_overrides()
+            econ, scrap, merges, weights = self.econ_eff(), self.scrap or 0, list(self.merges), self._eval_overrides()
             board, targets = self.board, set(self.targets)
         if not (econ and loaded and plan):
             return []
@@ -1299,6 +1410,8 @@ class App:
         Uebersprungene Einzelschritte zaehlen zusammen als eine Abweichung: der naechste Anlauf erfasst
         einmal neu und plant nur den Rest."""
         b = build.Builder(autocap.capture, autocap.find_game, autocap.to_screen, self._set_status, self.halt.is_set)
+        b.economy, b.repair_mult = self.economy, self.repair_mult
+        b.on_repair_mult = lambda n: self.set_repair_mult(n, 'von F9 gemessen')
         b.lager_map = [dict(e) for e in (self.board or {}).get('stash') or [] if 'list_y' in e]   # Karte aus F8
         self.last_sweep = None                           # ab jetzt veraendert sich das Spiel: Scan nicht mehr frisch
         tr.update(changed=True, seq=self.detect_seq)     # 'nachher' erst aus einem Scan nach dieser Aenderung
@@ -1374,6 +1487,8 @@ class App:
         if not cands:
             return None
         b = build.Builder(autocap.capture, autocap.find_game, autocap.to_screen, self._set_status, self.halt.is_set)
+        b.economy, b.repair_mult = self.economy, self.repair_mult
+        b.on_repair_mult = lambda n: self.set_repair_mult(n, 'von F9 gemessen')
         b.lager_map = [dict(e) for e in board.get('stash') or [] if 'list_y' in e]
         try:
             name = b.rescue_weapon(cands[:RESCUE_CANDS])
@@ -1513,6 +1628,8 @@ class App:
             sw = sweep.Sweep(autocap.capture, autocap.find_game, autocap.to_screen, self._set_status, self.halt.is_set)
             self._set_sweep('läuft …')
             res, st = sw.run()
+            if getattr(sw, 'last_a', None) is not None and res and res.get('grid'):
+                self.shot = (sw.last_a, dict(res['grid']))   # Rucksack aendert sich beim Lager-Scrollen nicht
             LOG.info('F8-Durchlauf fertig: %d Lager-Items, lueckenlos %s', len(st['items']), SM.complete(st))
             self._set_sweep(f'Fertig: {len(st["items"])} Lager-Items' + ('' if SM.complete(st) else ', Lücke im Lager'))
             self.apply_detection(res, stash_state=st)
@@ -1533,7 +1650,85 @@ class App:
                 self.auto.set_enabled(True)
             self._sweep_lock.release()
 
-    def apply_detection(self, res, stash_state=None):
+    def _keep_shot(self, img, res):
+        """Letzte Aufnahme mit Raster merken (Pruefkarte). Zusatz: Fehler hier stoeren den Scan nie."""
+        try:
+            if isinstance(res, dict) and isinstance(res.get('grid'), dict):
+                self.shot = (importlib.import_module(__package__ + '.detect_grid').to_array(img), dict(res['grid']))
+        except Exception:  # z. B. kein echtes Bild
+            LOG.debug('Aufnahme fuer die Pruefkarte nicht gemerkt', exc_info=True)
+
+    def crop_png(self, cells):
+        """Echter Ausschnitt der letzten Spielaufnahme fuer diese Rucksackfelder (Pruefkarte), PNG oder None.
+        Nur das Spielfenster (eigene Aufnahme), nichts sonst."""
+        shot = getattr(self, 'shot', None)
+        if shot is None:
+            return None
+        a, g = shot
+        try:
+            cs = [(ord(c[0]) - 65, int(c[1:]) - 1) for c in cells]
+        except (ValueError, IndexError):
+            return None
+        p, pad = g['pitch'], 0.18 * g['pitch']
+        x0 = int(max(0, g['x0'] + min(c for c, _ in cs) * p - pad))
+        y0 = int(max(0, g['y0'] + min(r for _, r in cs) * p - pad))
+        x1 = int(min(a.shape[1], g['x0'] + (max(c for c, _ in cs) + 1) * p + pad))
+        y1 = int(min(a.shape[0], g['y0'] + (max(r for _, r in cs) + 1) * p + pad))
+        if x1 - x0 < 4 or y1 - y0 < 4:
+            return None
+        import io
+
+        from PIL import Image
+        im = Image.fromarray(a[y0:y1, x0:x1].astype('uint8'))
+        im = im.resize((im.width * CROP_ZOOM, im.height * CROP_ZOOM), Image.NEAREST)
+        buf = io.BytesIO()
+        im.save(buf, 'PNG')
+        return buf.getvalue()
+
+    def _disabled_rarity(self, items, cur):
+        """Ausgegraute (vom Spiel abgeschaltete) Items zeigen keine Kachelfarbe. Seltenheit uebernehmen: vom vorigen
+        Scan (gleiches Item, gleiche Felder), sonst aus dem letzten Plan, der es dorthin legte. Sonst bleibt es
+        unsicher. Zusaetzlich: Vergleich mit dem Modell (Fruehwarnung fuer unbekannte Abschaltregeln)."""
+        dis = [i for i in items if i.get('disabled')]
+        if not dis:
+            self.rule_note = None
+            return items
+        with self.lock:
+            prior = list((cur or {}).get('items') or []) + list(((self.views or {}).get('optimal') or {}).get('items') or [])
+        def key(i):
+            return str(i.get('id')), tuple(sorted(map(str, i.get('cells') or [])))
+        known = {}
+        for i in prior:
+            if not i.get('disabled') and i.get('r') and key(i) not in known:
+                known[key(i)] = i['r']
+        out = []
+        for i in items:
+            if i.get('disabled') and key(i) in known:
+                i = {**i, 'r': known[key(i)], 'unsure': False, 'note': 'vom Spiel abgeschaltet (grau); Seltenheit vom '
+                     'vorigen Stand'}
+            out.append(i)
+        self.rule_note = self._rule_mismatch(out)
+        return out
+
+    def _rule_mismatch(self, items):
+        """Schaltet das Spiel Items ab, die das Modell fuer wirksam haelt? Dann kennt der Rechner eine Regel nicht
+        (Fruehwarnung statt stiller Fehlplaene). Rueckgabe Klartext oder None."""
+        try:
+            st = M.load_board({**(self.board or {}), 'items': [dict(i, unsure=False) for i in items], 'stash': []})
+            _, d = M.evaluate(st['insts'], st['place'], st['cellset'], detail=True, weights=M.make_weights())
+        except Exception:  # Fruehwarnung ist Zusatz: nie den Scan stoeren
+            LOG.exception('Abschalt-Vergleich nicht moeglich')
+            return None
+        dead_ids = {st['insts'][k].id for k in d.get('dead') or ()}
+        miss = sorted({i['id'] for i in items if i.get('disabled') and i['id'] not in dead_ids})
+        if not miss:
+            return None
+        names = ', '.join(M.item_name(x) for x in miss)
+        LOG.warning('Spiel schaltet %s ab, Modell nicht: unbekannte Regel', names)
+        return (f'Das Spiel hat {names} abgeschaltet (grau), der Rechner kennt den Grund nicht. Bitte melden – '
+                'bis dahin den Plan für diese Items prüfen.')
+
+    def apply_detection(self, res, stash_state=None, keep_diag=False):
         """Erkennung uebernehmen: Lager mit frueheren Scans zusammensetzen; nur bei Aenderung neu rechnen.
         Rueckgabe True, wenn sich Feld oder Lager geaendert haben. ValueError bei unbrauchbarem Ergebnis."""
         if not isinstance(res, dict) or not isinstance(res.get('stash', []), list):
@@ -1545,6 +1740,7 @@ class App:
             cur = self.board
             scrap_new = self._take_scrap_locked(res.get('scrap_count'))
         board = {k: v for k, v in res.items() if k not in ('stash', 'stash_view', 'stash_note', 'scrap_count')}
+        board['items'] = self._disabled_rarity(board.get('items') or [], cur)
         board['stash'] = [dict(e) for e in st['items']]
         game = st.get('game_count') or res.get('lager_count')
         if game:
@@ -1558,8 +1754,8 @@ class App:
         if same:                                         # gleiche Anordnung, aber andere Unsicher-Markierungen:
             carried = carry_unsure(cur.get('items') or [], board.get('items') or [])   # neu rechnen (Pruefkarte)
             same = [bool(i.get('unsure')) for i in carried] == [bool(i.get('unsure')) for i in cur.get('items') or []]
-        with self.lock:                                  # Inventar erkannt: alte Fehlerdiagnose gilt nicht mehr
-            if getattr(self, 'diag', None) and not self.diag['ok']:
+        with self.lock:                                  # Inventar erkannt: ALTE Fehlerdiagnose gilt nicht mehr;
+            if not keep_diag and getattr(self, 'diag', None) and not self.diag['ok']:   # die frische des Scans bleibt
                 self.diag = None
         if same:
             with self.lock:
@@ -1673,6 +1869,30 @@ class App:
         with self.lock:
             self.first_run = False
             self.rev += 1
+
+    def econ_eff(self):
+        """Wirtschaftsdaten mit dem aktuellen Reparatur-Faktor (Reparatur = Faktor x 12 x Seltenheit)."""
+        e = self.economy
+        if not e:
+            return e
+        return {**e, 'repair_base': e['repair_base'] * max(1, int(self.repair_mult or 1)),
+                'repair_base_1': e['repair_base']}
+
+    def set_repair_mult(self, n, src='Spieltag'):
+        """Reparatur-Faktor setzen (aus dem Spieltag oder von F9 gemessen) und dauerhaft merken."""
+        if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 50:
+            raise ValueError('Reparatur-Faktor muss eine ganze Zahl von 1 bis 50 sein')
+        with self.lock:
+            self.repair_mult, self.repair_mult_src = n, src
+            self.rev += 1
+        _save_prefs({**_load_prefs(), 'repair_mult': {'n': n, 'src': src}})
+        LOG.info('Reparatur-Faktor x%d (%s)', n, src)
+
+    def set_day(self, day):
+        """Spieltag eingetragen: Faktor = (Tag - 1) // 8 + 1 (Spieldaten, economy.json)."""
+        if not isinstance(day, int) or isinstance(day, bool) or not 1 <= day <= 400:
+            raise ValueError('Spieltag muss eine ganze Zahl ab 1 sein')
+        self.set_repair_mult((day - 1) // 8 + 1, f'Spieltag {day}')
 
     def set_scrap(self, n):
         """Eingetragener Schrott-Wert (None = wieder vom Bildschirm lesen). Mit Schatzkiste aendert er die Bewertung."""
@@ -1838,7 +2058,7 @@ class App:
 
     def _run_next(self, T, now, text):
         R = self.build_result or {}
-        if not self._build_lock.locked():                # kein F9: Lauf abschliessen, sobald das Ergebnis steht
+        if not self._build_lock.locked() or self._restarting:   # kein F9: Lauf abschliessen, sobald das Ergebnis steht
             if T is not None and T['end'] is None and R.get('status') not in (None, BR_RUN):
                 return {**T, 'end': now, 'outcome': R.get('status'), 'phase': R.get('status')}
             return T
@@ -2103,7 +2323,8 @@ class App:
                         holds=dict(self.holds),
                         coop=dict(mode=self.coop_mode, cross=self.coop_cross,
                                   active=M.coop_config(self.board_up) if self.board_up else None),
-                        scrap=self.scrap, economy=self.economy,
+                        scrap=self.scrap, economy=self.econ_eff(),
+                        repair_mult=dict(n=self.repair_mult, src=self.repair_mult_src),
                         sweep=self.sweep_status, werkbank=UP.werkbank_state(),
                         build=dict(self.build_info), build_result=self.build_result, game=game, deep=self._deep_view(),
                         scale=self.scale_state(game),
@@ -2115,7 +2336,8 @@ class App:
                         window_note=getattr(self, 'window_note', None),
                         update=self.update_state(),
                         must=must_view(self.board, self.void_keep),
-                        board=self.board, merges=list(self.merges), warnings=loaded['warnings'] if loaded else [],
+                        board=self.board, merges=list(self.merges),
+                        warnings=(loaded['warnings'] if loaded else []) + ([self.rule_note] if getattr(self, 'rule_note', None) else []),
                         grid=dict(cols=loaded['cols'], rows=loaded['rows'], cells=sorted([x, y] for x, y in loaded['cellset'])) if loaded else None,
                         views=self.views)
 
@@ -2176,7 +2398,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = self.path.split('?', 1)[0]
         if path in ('/', '/plan.html'):
-            return self._file(os.path.join(WEB_DIR, 'plan.html'), 'text/html; charset=utf-8')
+            return self._page()
         if path == '/state':
             return self._send(200, self.app.state())
         if path == '/catalog':
@@ -2205,7 +2427,21 @@ class Handler(BaseHTTPRequestHandler):
         m = ICON_RE.match(path)
         if m:
             return self._file(os.path.join(ICON_DIR, m.group(1) + '.png'), 'image/png')
+        m = CROP_RE.match(path)
+        if m:
+            png = self.app.crop_png(m.group(1).split('-'))
+            return self._send(200, png, 'image/png') if png else self._send(404, dict(error='Kein Bild'))
         self._send(404, dict(error='Nicht gefunden'))
+
+    def _page(self):
+        """plan.html mit der Kennung dieses Starts (die Update-Bestaetigung gilt nur fuer diese Seite)."""
+        try:
+            with open(os.path.join(WEB_DIR, 'plan.html'), encoding='utf-8') as f:
+                html = f.read()
+        except OSError as e:
+            LOG.warning('plan.html nicht lesbar: %s', e)
+            return self._send(500, dict(error='Seite nicht lesbar'))
+        self._send(200, html.replace('__BOOT_ID__', self.app.boot).encode('utf-8'), 'text/html; charset=utf-8')
 
     def _file(self, fp, ctype):
         try:
@@ -2291,6 +2527,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.set_werkbank(body)
             elif path == '/builds/save':
                 return self._send(200, self.app.save_build(body.get('name'), body.get('which') or 'optimal'))
+            elif path == '/day':
+                self.app.set_day(body.get('day'))
             elif path == '/scan':
                 self.app.sweep_scan() if body.get('sweep') else self.app.scan()
             else:

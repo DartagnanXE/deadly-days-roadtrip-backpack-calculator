@@ -1,0 +1,168 @@
+"""Abschaltregeln aus den Spieltexten (live 12.12.2026: Plan legte zwei Magnete nebeneinander, das Spiel graute
+beide aus, F9 sperrte danach wegen „unbekannter“ grauer Items):
+  Magnet      verliert seine Wirkung, wenn ein anderer Magnet ihn markiert
+  Teslaspule  wird deaktiviert, wenn sie eine ungerade Anzahl Items markiert"""
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from rechner import inceval as IE  # noqa: E402
+from rechner import model as M  # noqa: E402
+
+
+def evaluate(items, cols=10, rows=10):
+    st = M.load_board({'grid': {'cols': cols, 'rows': rows}, 'items': list(items)})
+    sc, d = M.evaluate(st['insts'], st['place'], st['cellset'], detail=True, weights=M.make_weights())
+    return sc, d, st
+
+
+def ks(st, item_id):
+    return {i.k for i in st['insts'] if i.id == item_id}
+
+
+class MagnetTest(unittest.TestCase):
+    def test_adjacent_magnets_switch_each_other_off(self):
+        gun = {'id': 'Pistol', 'r': 'Rare', 'cells': ['G9', 'H9']}   # Bewertung ist multiplikativ: ohne Waffe 0
+        sc_next, d, st = evaluate([{'id': 'Magnet', 'r': 'Epic', 'cells': ['A1']},
+                                   {'id': 'Magnet', 'r': 'Epic', 'cells': ['B1']}, gun])
+        self.assertEqual(set(d['dead']), ks(st, 'Magnet'))
+        sc_apart, d2, _ = evaluate([{'id': 'Magnet', 'r': 'Epic', 'cells': ['A1']},
+                                    {'id': 'Magnet', 'r': 'Epic', 'cells': ['C6']}, gun])   # auf keinem Strahl
+        self.assertEqual(set(d2['dead']), set())
+        self.assertGreater(sc_apart, sc_next)                  # Suche zieht sie auseinander
+
+    def test_single_magnet_unaffected(self):
+        _, d, _ = evaluate([{'id': 'Magnet', 'r': 'Epic', 'cells': ['A1']}])
+        self.assertEqual(set(d['dead']), set())
+
+
+class TeslaTest(unittest.TestCase):
+    def _tesla(self):
+        """Teslaspule mittig, dazu ihre markierten Felder (Drehung 0)."""
+        st = M.load_board({'grid': {'cols': 10, 'rows': 10}, 'items': []})
+        inst = M.load_board({'grid': {'cols': 10, 'rows': 10},
+                             'items': [{'id': 'TeslaCoil', 'r': 'Rare', 'cells': self._cells()}]})['insts'][0]
+        del st
+        cells, marks = inst.orients[0]
+        return [M.name((x + 3, y + 2)) for x, y in marks if 0 <= x + 3 < 10 and 0 <= y + 2 < 10]
+
+    def _cells(self):
+        cells = M.shape_for('TeslaCoil')
+        return [M.name((x + 3, y + 2)) for x, y in cells]
+
+    def _with_marked(self, n):
+        free = self._tesla()
+        items = [{'id': 'TeslaCoil', 'r': 'Rare', 'cells': self._cells(), 'rot': 0}]
+        items += [{'id': 'Battery', 'r': 'Rare', 'cells': [c]} for c in free[:n]] if False else \
+                 [{'id': 'Gem', 'r': 'Rare', 'cells': [c]} for c in free[:n]]
+        return evaluate(items)
+
+    def test_odd_count_deactivates(self):
+        _, d, st = self._with_marked(1)
+        self.assertEqual(set(d['dead']), ks(st, 'TeslaCoil'))
+
+    def test_even_count_stays_active(self):
+        _, d, _ = self._with_marked(2)
+        self.assertEqual(set(d['dead']), set())
+
+
+class IncEvalHandOverTest(unittest.TestCase):
+    def test_boards_with_rule_go_to_full_model(self):
+        st = M.load_board({'grid': {'cols': 6, 'rows': 6}, 'items': [{'id': 'Magnet', 'r': 'Epic', 'cells': ['A1']},
+                                                                    {'id': 'Magnet', 'r': 'Epic', 'cells': ['B1']}]})
+        ev, inc = IE.make_evaluator(st['insts'], st['cellset'], st['place'], M.make_weights())
+        self.assertFalse(inc)
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+IMG = os.path.join(ROOT, 'tests', 'data', 'abgeschaltet', 'inventar.png')
+
+
+@unittest.skipUnless(os.path.exists(IMG), 'Spielbild fehlt (tests/data/abgeschaltet/inventar.png)')
+class GrayDetectTest(unittest.TestCase):
+    """Live 12.12.: zwei Magnete und die Teslaspule ausgegraut -> „unbekannt“/„Dart Gewoehnlich“, F9 gesperrt."""
+
+    @classmethod
+    def setUpClass(cls):
+        import numpy as np
+        from PIL import Image
+
+        from rechner import detect_items
+        cls.res = detect_items.detect(np.asarray(Image.open(IMG).convert('RGB')))
+
+    def test_disabled_items_recognized(self):
+        dis = sorted((i['id'], tuple(i['cells'])) for i in self.res['items'] if i.get('disabled'))
+        self.assertEqual(dis, [('Magnet', ('D11',)), ('Magnet', ('D12',)),
+                               ('TeslaCoil', ('C6', 'A7', 'B7', 'C7', 'C8'))])
+
+    def test_nothing_unknown_left(self):
+        self.assertFalse([i for i in self.res['items'] if i['id'] == 'Unknown'])
+
+
+class DisabledRarityTest(unittest.TestCase):
+    def test_rarity_from_previous_state_and_rule_check(self):
+        from rechner import server as S
+        app = S.App(quick_s=0.3, deep_s=0.3, procs=1)
+        try:
+            prev = {'grid': {'cols': 6, 'rows': 6}, 'items': [{'id': 'Magnet', 'r': 'Super', 'cells': ['A1']},
+                                                             {'id': 'Magnet', 'r': 'Epic', 'cells': ['A2']}]}
+            app.board = prev
+            new = [{'id': 'Magnet', 'r': 'Uncommon', 'cells': ['A1'], 'unsure': True, 'disabled': True},
+                   {'id': 'Magnet', 'r': 'Uncommon', 'cells': ['A2'], 'unsure': True, 'disabled': True}]
+            out = app._disabled_rarity(new, prev)
+            self.assertEqual([(i['r'], i['unsure']) for i in out], [('Super', False), ('Epic', False)])
+            self.assertIsNone(app.rule_note)                     # Modell erwartet die Abschaltung: keine Warnung
+            lone = [{'id': 'Magnet', 'r': 'Epic', 'cells': ['A1'], 'unsure': True, 'disabled': True}]
+            app._disabled_rarity(lone, {'items': [{'id': 'Magnet', 'r': 'Epic', 'cells': ['A1']}]})
+            self.assertIn('kennt den Grund nicht', app.rule_note)   # Spiel schaltet ab, Modell nicht: Fruehwarnung
+        finally:
+            app.shutdown()
+
+
+class DisabledDoubtTest(unittest.TestCase):
+    def test_disabled_items_do_not_block_f9(self):
+        from rechner import server as S
+        items = [{'id': 'Magnet', 'r': 'Epic', 'cells': [c], 'unsure': True, 'disabled': True} for c in ('A1', 'A2', 'A3')]
+        items.append({'id': 'RobotArm', 'r': 'Mythic', 'cells': ['B1'], 'unsure': True})
+        self.assertIsNone(S.scan_doubt({'items': items, 'stash': []}))
+        items += [{'id': 'Dart', 'r': 'Rare', 'cells': [c], 'unsure': True} for c in ('C1', 'C2')]
+        self.assertIn('3 unsicher', S.scan_doubt({'items': items, 'stash': []}))   # echte Unsicherheit zaehlt weiter
+
+
+class DeadTargetTest(unittest.TestCase):
+    """Live 12.12.: Zahnrad markiert abgeschaltete Teslaspule -> KeyError in der Kettenreaktion (Absturz)."""
+
+    def test_gear_marking_dead_tesla_does_not_crash(self):
+        import random
+        rng = random.Random(11)
+        ids = ['Gearwheel', 'TeslaCoil', 'ThrowingKnife', 'Grenade', 'Gem', 'Pistol']   # Zahnrad braucht 2 Ausloesbare
+        st = M.load_board({'grid': {'cols': 8, 'rows': 8}, 'items': [], 'stash': [{'id': i, 'r': 'Rare'} for i in ids]})
+        insts, cs = st['insts'], st['cellset']
+        gear = next(i.k for i in insts if i.id == 'Gearwheel')
+        tesla = next(i.k for i in insts if i.id == 'TeslaCoil')
+        found = 0
+        for _ in range(20000):
+            place, occ = {}, set()
+            for inst in insts:
+                o = rng.randrange(len(inst.orients))
+                x, y = rng.randrange(8), rng.randrange(8)
+                cells = {(cx + x, cy + y) for cx, cy in inst.orients[o][0]}
+                ok = cells <= cs and not cells & occ
+                place[inst.k] = (o, x, y) if ok else None
+                occ |= cells if ok else set()
+            if place[gear] is None or place[tesla] is None:
+                continue
+            marked, _ = M._marked(insts, place, M._occupancy(insts, place))
+            trig = {t for t in marked[gear] if M.is_trig(insts[t].id)}
+            if tesla in trig and len(trig) >= 2 and len(marked[tesla]) % 2 == 1:   # Zahnrad -> abgeschaltete Spule
+                found += 1
+                M.evaluate(insts, place, cs, detail=True, weights=M.make_weights())
+                if found >= 5:
+                    break
+        self.assertGreaterEqual(found, 5)
