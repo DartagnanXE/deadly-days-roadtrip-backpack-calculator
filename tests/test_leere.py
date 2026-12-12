@@ -75,3 +75,33 @@ class MustTest(unittest.TestCase):
         _, d = M.evaluate(st['insts'], st['place'], st['cellset'], detail=True, weights=M.make_weights())
         used, avail = d['hands']
         self.assertLessEqual(d['void'][0], max(0, avail - used))
+
+
+class RippedEyeTest(unittest.TestCase):
+    """Ausgerissenes Auge: markierte Waffen 100 % Krit, -75 % Reichweite (Spieldaten FD_RippedEye_*)."""
+
+    def test_eye_counts(self):
+        self.assertTrue(M.has_model_effect('RippedEye'))
+        st = M.load_board({'grid': {'cols': 8, 'rows': 8}, 'items': [PISTOL]})
+        inst = next(i for i in st['insts'] if i.id == 'Pistol')
+        eye, b = M.Inst(9, 'RippedEye', 'Special'), M.new_buffs()
+        self.assertEqual(M._apply_link(eye, inst, b, M.new_buffs(), {}, M.WEIGHTS), 'Krit 100 %')
+        self.assertAlmostEqual(b['crit'], 1.0)
+        self.assertAlmostEqual(b['scope'], -0.75)
+
+    def test_unmodelled_items_known(self):
+        self.assertFalse(M.has_model_effect('Radar'))
+        self.assertTrue(M.has_model_effect('LMG') and M.has_model_effect('HealthKit'))
+
+
+class MustIncEvalTest(unittest.TestCase):
+    def test_inceval_matches_with_must(self):
+        items = [{**PISTOL, 'must': True}, GRENADE | {'cells': ['E5']}]
+        st = M.load_board({'grid': {'cols': 8, 'rows': 8}, 'items': items})
+        wg = M.make_weights()
+        ie = IE.IncEval(st['insts'], st['cellset'], st['place'], wg)
+        k = k_of(st, 'Pistol')
+        sc = ie.apply([(k, None)])
+        self.assertEqual(sc, M.evaluate(st['insts'], {**st['place'], k: None}, st['cellset'], weights=wg))
+        ie.undo()
+        self.assertEqual(ie.score, M.evaluate(st['insts'], st['place'], st['cellset'], weights=wg))

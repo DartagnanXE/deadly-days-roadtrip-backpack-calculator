@@ -20,9 +20,13 @@ Spieldaten kommen aus deinem eigenen Spiel, das Programm ist freie Software.
   liegen, ihr Lagerplatz wird beim Verkaufen mitgerechnet.
 - Die Leere wirkt jetzt im Modell: markierte Waffen und Wurf-Items +40 % je freier Hand und +5 % je leerem
   Rucksackfeld (Super; Epic 20 % / 3 %). Vorher zählte sie 0 und wurde ins Lager gelegt.
-- Karte „Die Leere – was bleibt im Rucksack?“: erscheint, sobald die Leere im Rucksack oder Lager liegt. Angehakte
-  Items bleiben sicher im Rucksack (Standard: alles, was schon drin ist), sonst räumte der Rechner für leere Felder
-  alles aus. Passt die Leere dann nicht dazu, bleibt sie im Lager. Antippen schaltet um, die Wahl wird gespeichert.
+- Karte „Pflicht im Rucksack“ (rechts oben): Angehakte Items bleiben sicher im Rucksack, verschieben darf der Rechner
+  sie. Anhaken, was immer mit soll (z. B. Heilung), auch aus dem Lager. Items, deren Wirkung der Rechner nicht kennt,
+  sind von selbst angehakt und werden nicht mehr ausgeräumt. Liegt die Leere im Spiel, klappt die Karte auf und
+  alles, was schon im Rucksack ist, bleibt drin (sonst räumte der Rechner für leere Felder aus); passt die Leere dann
+  nicht dazu, bleibt sie im Lager. Die Wahl wird gespeichert.
+- Ausgerissenes Auge wirkt jetzt im Modell: markierte Waffen +100 % Krit-Chance. Krit-Chance über 100 % zählt weiter
+  (weitere Krit-Stufen), weniger Reichweite kostet keinen Schaden (laut Community-Wiki, Kampfseite).
 - Dicht belegter Rucksack mit abgesetztem Teil wird wieder ganz erkannt (vorher falsches Raster, unbekannte Items).
 - Sicherheitssperre: Bei unbekannten oder mehr als zwei unsicher erkannten Items baut F9 nicht, ein roter Balken oben
   sagt warum und was zu tun ist.

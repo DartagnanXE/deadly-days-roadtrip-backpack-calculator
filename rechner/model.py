@@ -3,6 +3,7 @@
 Bewertung = Waffen-Schaden/s x Wurf^w_thrown x (1+Tempo)^w_speed. Haende sind harte Grenze.
 Eingabe ist ein Board-Dict im Schnittstellen-Format aus DESIGN.md. Die Spieldaten liegen in daten/spiel/; sie werden
 beim Spieler aus dessen Spielinstallation ausgelesen (rechner/spieldaten, Start in rechner/spielstart.py)."""
+import functools
 import json
 import os
 import re
@@ -454,6 +455,10 @@ def _apply_link(s, T, b, bs, yoyo_dist, WG):
     if sid == 'SherrifStar_Character' and is_ranged(T.id):
         b['reload'] -= 0.005 * 10
         return 'Nachladen'
+    if sid == 'RippedEye' and is_weapon(T.id):
+        b['crit'] += val('FD_RippedEye_CritChance', r)
+        b['scope'] += val('FD_RippedEye_Range', r)              # -75 % Reichweite
+        return 'Krit 100 %'
     if sid == VOID and hits_any:
         b['void_h'] += val('FD_Void_DamageForEmptyHands', r)
         b['void_s'] += val('FD_Void_DamageForEmptySlots', r)
@@ -542,7 +547,9 @@ def _mult(b, WG):
     # Treffer-Faktoren (mehr Treffer) und Krit multiplizieren; Zusatztreffer (Blitz, Feuerwerk, Gift, Brand) addieren sich
     hits = 1 + min(WG['pierce_per'] * b['pierce'], WG['pierce_cap'])
     hits *= 1 + sum(WG['bounce_keep'] ** j * WG['bounce_hit'] for j in range(1, int(b['bounce']) + 1))
-    crit = 1 + min(b['crit'], 1.0) * (WG['crit_mult'] - 1)
+    # Krit x1,5; Chance ueber 100 % gibt weitere Krit-Stufen, je Stufe der Bonus erneut -> linear, ohne Deckel
+    # (deadlydaysroadtrip.unpacked.wiki/topics/combat, abgerufen 12.12.2026)
+    crit = 1 + b['crit'] * (WG['crit_mult'] - 1)
     procs = 1 + b['batt'] * WG['battery_jump'] + b['fire'] * WG['firework_aoe'] + b['rat'] + b['snake'] * WG['snake_spread'] + b['light'] * WG['lighter_eff']
     if b['nail']:                                       # Bluten: +3 % erlittener Schaden je Steigerung, max. 75
         procs += min(0.03 * b['nail'] * WG['nail_hits'], 2.25)
@@ -550,7 +557,9 @@ def _mult(b, WG):
         ch = b['razor_n'] + min(b['crit'], 1.0) * (b['razor_c'] - b['razor_n'])
         procs += ch * b['razor'] * WG['razor_hit']
     # Reichweite: frueher angreifen = mehr Zeit auf jedem Gegner (abnehmender Nutzen)
-    misc = (1 + b['scope']) ** WG['range_exp'] * (1 + WG['bulletsize_per'] * b['bsize'] - WG['spread_pen'] * b['spread'])
+    # Reichweite: nur mehr Reichweite bringt etwas (frueher treffen); weniger Reichweite kostet keinen Schaden
+    # (Schadensformel ohne Reichweite, Wiki combat) - Ausgerissenes Auge -75 % zaehlt daher nicht dagegen
+    misc = (1 + max(0.0, b['scope'])) ** WG['range_exp'] * (1 + WG['bulletsize_per'] * b['bsize'] - WG['spread_pen'] * b['spread'])
     if ADDITIVE:
         return 1 + (hits - 1) + (crit - 1) + (procs - 1) + (misc - 1)
     return hits * crit * procs * misc
@@ -685,6 +694,29 @@ def _hands_and_weapons(on, B, side, WG):
 
 
 VOID = 'Void'
+
+
+@functools.lru_cache(maxsize=None)
+def has_model_effect(item_id: str) -> bool:
+    """Rechnet das Modell mit diesem Item? Waffen mit Kampfdaten, Wurf/Ausloeser, Panzerung, Heilung, Nutzen,
+    Sonder-Items und jede Quelle, die laut _apply_link auf irgendein Ziel wirkt. Sonst zaehlt es 0 und der Optimierer
+    wuerde es ausraeumen (live 12.12.2026: Ausgerissenes Auge)."""
+    if item_id not in ITEMS:
+        return False
+    r = ITEMS[item_id]['rarity_min'] or 'Common'
+    if is_weapon(item_id):
+        return weapon_base(item_id, r) is not None
+    if (item_id in THROW_IV or item_id in TRIGGER_IV or item_id in ARMOR_FD or item_id in HEAL_IDS
+            or is_utility(item_id) or item_id in (CHEST, GEAR, VOID, 'ShieldGenerator', 'RobotArm')):
+        return True
+    src = Inst(0, item_id, r)
+    for tid in ITEMS:
+        if is_expansion(tid):
+            continue
+        tgt = Inst(1, tid, ITEMS[tid]['rarity_min'] or 'Common')
+        if _apply_link(src, tgt, new_buffs(), new_buffs(), {}, WEIGHTS) is not None:
+            return True
+    return False
 MUST_MISS = 1e-3   # je Pflicht-Item ausserhalb des Rucksacks (abwerten statt verbieten, wie OVER_HANDS)
 
 

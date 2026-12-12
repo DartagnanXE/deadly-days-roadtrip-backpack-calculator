@@ -57,7 +57,7 @@ class IncEval:
             raise ValueError('insts muessen nach k durchnummeriert sein')
         if not cellset:
             raise ValueError('leeres Feld')
-        if any(i.id == M.VOID or i.must for i in insts):  # Leere haengt am ganzen Rucksack: nur model.evaluate
+        if any(i.id == M.VOID for i in insts):           # Leere haengt am ganzen Rucksack: nur model.evaluate
             raise ValueError('Leere: vollstaendige Bewertung')
         self.insts, self.n = insts, len(insts)
         self.WG = M.WEIGHTS if weights is None else weights
@@ -124,6 +124,7 @@ class IncEval:
         self.L_syringe = ks(lambda i: i.id == 'Syringe')
         self.L_chest = ks(lambda i: i.id == M.CHEST)
         self.L_gear = ks(lambda i: i.id == M.GEAR)
+        self.L_must = ks(lambda i: i.must)
 
     def _init_consts(self):
         """Spielwerte je Item (dieselben model.val-Aufrufe wie model.evaluate, nur einmal statt je Bewertung)."""
@@ -516,6 +517,9 @@ class IncEval:
             straddle = self._straddle()
             if straddle:
                 score *= M.COOP_STRADDLE ** straddle
+        missing = sum(1 for k in self.L_must if pl[k] is None)
+        if missing:
+            score *= M.MUST_MISS ** missing
         return score
 
     # ---------- Pruefhilfen (Tests, Differenztest) ----------

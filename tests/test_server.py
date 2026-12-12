@@ -561,30 +561,36 @@ class ScanDoubtTest(unittest.TestCase):
 
 
 class VoidKeepTest(unittest.TestCase):
-    """Die Leere: Pflicht-Items bleiben im Rucksack, sonst raeumt der Optimierer fuer leere Felder alles aus."""
+    """Pflicht im Rucksack: mit der Leeren bleibt der Rucksack standardmaessig, wie er ist; Items ohne Wirkung im
+    Modell bleiben immer drin; der Spieler kann jedes Item an- und abwaehlen."""
     BOARD = {'items': [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1']}, {'id': 'HealthKit', 'r': 'Epic', 'cells': ['B1']}],
-             'stash': [{'id': 'Void', 'r': 'Super'}, {'id': 'Grenade', 'r': 'Rare'}]}
+             'stash': [{'id': 'Void', 'r': 'Super'}, {'id': 'Grenade', 'r': 'Rare'}, {'id': 'Grenade', 'r': 'Epic'}]}
 
-    def test_no_void_board_unchanged(self):
-        b = {'items': [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1']}], 'stash': []}
-        self.assertIs(S.with_void(b, {}), b)
-        self.assertIsNone(S.void_view(b, {}))
+    def test_without_void_only_unmodelled_items(self):
+        b = {'items': [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1']}, {'id': 'Radar', 'r': 'Rare', 'cells': ['B1']}],
+             'stash': []}
+        out = S.with_must(b, {})
+        self.assertEqual([i.get('must') for i in out['items']], [None, True])
+        plain = {'items': [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1']}], 'stash': []}
+        self.assertIs(S.with_must(plain, {}), plain)
 
-    def test_default_bag_stays_stash_free(self):
-        b = S.with_void(self.BOARD, {})
+    def test_default_with_void_bag_stays_stash_free(self):
+        b = S.with_must(self.BOARD, {})
         self.assertTrue(all(i.get('must') for i in b['items']))
-        self.assertEqual([e.get('must') for e in b['stash']], [None, None])
+        self.assertEqual([e.get('must') for e in b['stash']], [None, None, None])
 
-    def test_player_choice(self):
-        b = S.with_void(self.BOARD, {'HealthKit': False, 'Grenade': True})
+    def test_player_choice_and_one_stash_copy(self):
+        b = S.with_must(self.BOARD, {'HealthKit': False, 'Grenade': True})
         self.assertEqual([i.get('must') for i in b['items']], [True, None])
-        self.assertEqual([e.get('must') for e in b['stash']], [None, True])
+        self.assertEqual([e.get('must') for e in b['stash']], [None, True, None])
 
     def test_view_lists_each_item_once(self):
-        v = S.void_view(self.BOARD, {'HealthKit': False})
+        v = S.must_view(self.BOARD, {'HealthKit': False})
         self.assertEqual([(x['id'], x['where'], x['must']) for x in v['items']],
-                         [('LMG', 'bag', True), ('HealthKit', 'bag', False), ('Grenade', 'lager', False)])
-        self.assertFalse(v['in_bag'])
+                         [('LMG', 'bag', True), ('HealthKit', 'bag', False), ('Void', 'lager', False),
+                          ('Grenade', 'lager', False)])
+        self.assertTrue(v['void'])
+        self.assertFalse(v['void_in_bag'])
 
     def test_carry_unsure(self):
         cur = [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1'], 'unsure': False},

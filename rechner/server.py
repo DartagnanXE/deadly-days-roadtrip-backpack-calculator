@@ -48,7 +48,7 @@ TARGETS_FILE = os.path.join(M.DATA_DIR, 'zielwaffen.json')    # Zielwaffen samme
 EXCLUDED_FILE = os.path.join(M.DATA_DIR, 'items_aus.json')    # abgewaehlte Items (nie einplanen, immer verkaufen)
 ECON_FILE = os.path.join(M.DATA_DIR, 'economy.json')          # Schrott-Preise aus den Spieldaten
 PREFS_FILE = os.path.join(M.DATA_DIR, 'einstellungen.json')     # dauerhafte Einstellungen (Skalier-Modus)
-VOID_FILE = os.path.join(M.DATA_DIR, 'leere.json')            # Die Leere: Item-ID -> muss in den Rucksack
+VOID_FILE = os.path.join(M.DATA_DIR, 'leere.json')            # Pflicht im Rucksack: Item-ID -> ja/nein
 SCALE_DEFAULT = 'aus'                                         # Skalier-Modus standardmaessig aus
 COOP_MODES, COOP_DEFAULT = ('aus', 'auto', 'an'), 'aus'      # Koop experimentell, ungetestet: Standard aus
 LAGER_CAP_DEFAULT, LAGER_CAP_MAX = 5, 50
@@ -172,7 +172,7 @@ def _save_excluded(ids):
 
 
 def _load_void_keep() -> dict:
-    """Auswahl zur Leeren: {Item-ID: True/False}; fehlt ein Item, gilt void_must (Rucksack ja, Lager nein)."""
+    """Pflicht im Rucksack: {Item-ID: True/False}; fehlt ein Item, gilt must_default."""
     try:
         with open(VOID_FILE, encoding='utf-8') as f:
             data = json.load(f)
@@ -197,37 +197,57 @@ def has_void(board: dict | None) -> bool:
     return any(i.get('id') == M.VOID for i in (board.get('items') or []) + (board.get('stash') or []))
 
 
-def void_must(item_id, in_bag: bool, keep: dict) -> bool:
-    """Muss bei der Leeren sicher im Rucksack liegen? Standard: was im Rucksack liegt, bleibt; Lager-Items nicht.
-    Die Leere selbst ist das, was der Rechner einbauen darf oder nicht."""
-    if item_id == M.VOID or item_id not in M.ITEMS or M.is_expansion(item_id) or M.is_character(item_id):
+def _plannable(item_id) -> bool:
+    return item_id in M.ITEMS and not M.is_expansion(item_id) and not M.is_character(item_id)
+
+
+def must_default(item_id, in_bag: bool, void: bool) -> bool:
+    """Ohne Auswahl des Spielers: Items, mit denen der Rechner nicht rechnen kann, bleiben im Rucksack; liegt die
+    Leere im Spiel, alles, was schon im Rucksack ist (sonst raeumte er fuer +5 % je leerem Feld aus). Lager: nein.
+    Die Leere selbst bleibt frei: sie kommt nur rein, wenn sie neben den Pflicht-Items passt."""
+    if not in_bag or item_id == M.VOID:
         return False
-    return keep.get(item_id, in_bag)
+    return void or not M.has_model_effect(item_id)
 
 
-def with_void(board: dict, keep: dict) -> dict:
-    """Pflicht-Markierung 'must' fuer die Rechnung, nur wenn die Leere im Spiel ist (sonst Board unveraendert):
-    ohne sie raeumte der Optimierer den Rucksack fuer +5 % je leerem Feld leer (live 12.12.2026)."""
-    if not has_void(board):
+def must_of(item_id, in_bag: bool, void: bool, keep: dict) -> bool:
+    if not _plannable(item_id):
+        return False
+    return keep.get(item_id, must_default(item_id, in_bag, void))
+
+
+def with_must(board: dict, keep: dict) -> dict:
+    """Pflicht-Markierung 'must' fuer die Rechnung: Pflicht-Items muessen im Rucksack liegen (bewegen erlaubt).
+    Je Pflicht-ID ohne Exemplar im Rucksack muss genau ein Lager-Exemplar hinein."""
+    void = has_void(board)
+    items = [{**i, 'must': True} if must_of(i.get('id'), True, void, keep) else i for i in board.get('items') or []]
+    in_bag = {i.get('id') for i in board.get('items') or []}
+    stash, taken = [], set()
+    for e in board.get('stash') or []:
+        iid = e.get('id')
+        if iid not in in_bag and iid not in taken and must_of(iid, False, void, keep):
+            taken.add(iid)
+            e = {**e, 'must': True}
+        stash.append(e)
+    if not any(i.get('must') for i in items) and not taken:
         return board
-    items = [{**i, 'must': True} if void_must(i.get('id'), True, keep) else i for i in board.get('items') or []]
-    stash = [{**e, 'must': True} if void_must(e.get('id'), False, keep) else e for e in board.get('stash') or []]
     return {**board, 'items': items, 'stash': stash}
 
 
-def void_view(board: dict | None, keep: dict) -> dict | None:
-    """Karte „Die Leere“ in der Oberflaeche: je Item-ID einmal, mit Ort und Pflicht-Haken."""
-    if not has_void(board):
+def must_view(board: dict | None, keep: dict) -> dict | None:
+    """Karte „Pflicht im Rucksack“: je Item-ID einmal, mit Ort, Pflicht-Haken und ob der Rechner damit rechnet."""
+    if not board or not (board.get('items') or board.get('stash')):
         return None
-    rows, seen = [], set()
+    void, rows, seen = has_void(board), [], set()
     for where, lst in (('bag', board.get('items') or []), ('lager', board.get('stash') or [])):
         for it in lst:
             iid = it.get('id')
-            if iid in seen or iid == M.VOID or iid not in M.ITEMS or M.is_expansion(iid) or M.is_character(iid):
+            if iid in seen or not _plannable(iid):
                 continue
             seen.add(iid)
-            rows.append(dict(id=iid, n=M.item_name(iid), where=where, must=void_must(iid, where == 'bag', keep)))
-    return dict(items=rows, in_bag=any(i.get('id') == M.VOID for i in board.get('items') or []))
+            rows.append(dict(id=iid, n=M.item_name(iid), where=where, must=must_of(iid, where == 'bag', void, keep),
+                             model=M.has_model_effect(iid)))
+    return dict(items=rows, void=void, void_in_bag=any(i.get('id') == M.VOID for i in board.get('items') or []))
 
 
 def is_weapon(item_id):
@@ -766,7 +786,7 @@ class App:
         up_board = {**{k: v for k, v in up_board.items() if k != 'no_merge'}, 'only': board['only'],
                     'excluded': board['excluded'],
                     **({'no_merge': board['no_merge']} if 'no_merge' in board else {})}   # Koop-Einstellung wirkt nur auf die Rechnung                 # erst aufwerten (2 gleiche -> 1 hoehere Stufe), dann planen
-        up_board = with_void(up_board, getattr(self, 'void_keep', {}))
+        up_board = with_must(up_board, getattr(self, 'void_keep', {}))
         try:
             loaded = M.load_board(up_board)
         except (TypeError, AttributeError, KeyError) as e:  # falsche Typen in Feldern -> wie Formatfehler behandeln
@@ -1447,8 +1467,8 @@ class App:
         if board is not None:
             self.set_board(_raw_board(board), source='settings')
 
-    def set_void(self, item_id, must):
-        """POST /void: Item muss bei der Leeren im Rucksack liegen (True) oder darf raus (False); neu rechnen."""
+    def set_must(self, item_id, must):
+        """POST /must: Item muss im Rucksack liegen (True) oder darf raus (False); gespeichert, neu rechnen."""
         if not isinstance(item_id, str) or item_id not in M.ITEMS:
             raise ValueError('Unbekanntes Item')
         if not isinstance(must, bool):
@@ -1459,7 +1479,7 @@ class App:
             self.void_keep = keep
             self.rev += 1
             board = self.board
-        if board is not None and has_void(board):
+        if board is not None:
             self.set_board(_raw_board(board), source='settings')
 
     def set_item_state(self, item_id, state):
@@ -1932,7 +1952,7 @@ class App:
                         auto=dict(available=self.auto is not None, on=bool(self.auto and self.auto.enabled.is_set()),
                                   status=self.auto_status),
                         doubt=scan_doubt(self.board),
-                        void=void_view(self.board, self.void_keep),
+                        must=must_view(self.board, self.void_keep),
                         board=self.board, merges=list(self.merges), warnings=loaded['warnings'] if loaded else [],
                         grid=dict(cols=loaded['cols'], rows=loaded['rows'], cells=sorted([x, y] for x, y in loaded['cellset'])) if loaded else None,
                         views=self.views)
@@ -2083,8 +2103,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.set_excluded(body.get('id'), body.get('on'))
             elif path == '/item_state':
                 self.app.set_item_state(body.get('id'), body.get('state'))
-            elif path == '/void':
-                self.app.set_void(body.get('id'), body.get('must'))
+            elif path == '/must':
+                self.app.set_must(body.get('id'), body.get('must'))
             elif path == '/setup':
                 self.app.finish_setup(body)
             elif path == '/scrap':
