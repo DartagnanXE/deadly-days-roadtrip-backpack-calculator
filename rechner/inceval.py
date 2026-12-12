@@ -57,7 +57,7 @@ class IncEval:
             raise ValueError('insts muessen nach k durchnummeriert sein')
         if not cellset:
             raise ValueError('leeres Feld')
-        if any(i.id == M.VOID for i in insts):           # Leere haengt am ganzen Rucksack: nur model.evaluate
+        if any(i.id == M.VOID or i.must for i in insts):  # Leere haengt am ganzen Rucksack: nur model.evaluate
             raise ValueError('Leere: vollstaendige Bewertung')
         self.insts, self.n = insts, len(insts)
         self.WG = M.WEIGHTS if weights is None else weights

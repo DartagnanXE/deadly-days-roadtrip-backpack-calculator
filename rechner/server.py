@@ -48,6 +48,7 @@ TARGETS_FILE = os.path.join(M.DATA_DIR, 'zielwaffen.json')    # Zielwaffen samme
 EXCLUDED_FILE = os.path.join(M.DATA_DIR, 'items_aus.json')    # abgewaehlte Items (nie einplanen, immer verkaufen)
 ECON_FILE = os.path.join(M.DATA_DIR, 'economy.json')          # Schrott-Preise aus den Spieldaten
 PREFS_FILE = os.path.join(M.DATA_DIR, 'einstellungen.json')     # dauerhafte Einstellungen (Skalier-Modus)
+VOID_FILE = os.path.join(M.DATA_DIR, 'leere.json')            # Die Leere: Item-ID -> muss in den Rucksack
 SCALE_DEFAULT = 'aus'                                         # Skalier-Modus standardmaessig aus
 COOP_MODES, COOP_DEFAULT = ('aus', 'auto', 'an'), 'aus'      # Koop experimentell, ungetestet: Standard aus
 LAGER_CAP_DEFAULT, LAGER_CAP_MAX = 5, 50
@@ -168,6 +169,65 @@ def _save_targets(ids):
 
 def _save_excluded(ids):
     _save_ids(EXCLUDED_FILE, ids)
+
+
+def _load_void_keep() -> dict:
+    """Auswahl zur Leeren: {Item-ID: True/False}; fehlt ein Item, gilt void_must (Rucksack ja, Lager nein)."""
+    try:
+        with open(VOID_FILE, encoding='utf-8') as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:  # kaputte Datei: melden, mit Standard weiter
+        LOG.warning('Auswahl zur Leeren nicht lesbar (%s), nehme Standard', e)
+        return {}
+    return {k: bool(v) for k, v in data.items() if isinstance(k, str)} if isinstance(data, dict) else {}
+
+
+def _save_void_keep(keep: dict):
+    tmp = VOID_FILE + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(dict(sorted(keep.items())), f, ensure_ascii=False, indent=1)
+    os.replace(tmp, VOID_FILE)
+
+
+def has_void(board: dict | None) -> bool:
+    if not board:
+        return False
+    return any(i.get('id') == M.VOID for i in (board.get('items') or []) + (board.get('stash') or []))
+
+
+def void_must(item_id, in_bag: bool, keep: dict) -> bool:
+    """Muss bei der Leeren sicher im Rucksack liegen? Standard: was im Rucksack liegt, bleibt; Lager-Items nicht.
+    Die Leere selbst ist das, was der Rechner einbauen darf oder nicht."""
+    if item_id == M.VOID or item_id not in M.ITEMS or M.is_expansion(item_id) or M.is_character(item_id):
+        return False
+    return keep.get(item_id, in_bag)
+
+
+def with_void(board: dict, keep: dict) -> dict:
+    """Pflicht-Markierung 'must' fuer die Rechnung, nur wenn die Leere im Spiel ist (sonst Board unveraendert):
+    ohne sie raeumte der Optimierer den Rucksack fuer +5 % je leerem Feld leer (live 12.12.2026)."""
+    if not has_void(board):
+        return board
+    items = [{**i, 'must': True} if void_must(i.get('id'), True, keep) else i for i in board.get('items') or []]
+    stash = [{**e, 'must': True} if void_must(e.get('id'), False, keep) else e for e in board.get('stash') or []]
+    return {**board, 'items': items, 'stash': stash}
+
+
+def void_view(board: dict | None, keep: dict) -> dict | None:
+    """Karte „Die Leere“ in der Oberflaeche: je Item-ID einmal, mit Ort und Pflicht-Haken."""
+    if not has_void(board):
+        return None
+    rows, seen = [], set()
+    for where, lst in (('bag', board.get('items') or []), ('lager', board.get('stash') or [])):
+        for it in lst:
+            iid = it.get('id')
+            if iid in seen or iid == M.VOID or iid not in M.ITEMS or M.is_expansion(iid) or M.is_character(iid):
+                continue
+            seen.add(iid)
+            rows.append(dict(id=iid, n=M.item_name(iid), where=where, must=void_must(iid, where == 'bag', keep)))
+    return dict(items=rows, in_bag=any(i.get('id') == M.VOID for i in board.get('items') or []))
 
 
 def is_weapon(item_id):
@@ -354,22 +414,32 @@ def _keep_key(V, J, only=None):
 UNSURE_MAX = 2   # mehr unsicher erkannte Rucksack-Items: Erkennung gilt als gestoert, F9 baut nicht
 
 
+def _unknown(it: dict) -> bool:
+    iid = it.get('id')
+    return iid == 'Unknown' or not (iid in M.ITEMS or M.is_expansion(iid))
+
+
 def scan_doubt(board: dict | None) -> str | None:
     """Klartext, warum F9 gerade nicht bauen darf (unbekannte oder viele unsicher erkannte Items), sonst None.
     Live 12.12.2026: falsches Raster, 2 unbekannte und 7 unsichere Items, der Plan haette den Build zerlegt."""
     if not board:
         return None
     items, stash = board.get('items') or [], board.get('stash') or []
-    unknown = sum(1 for i in items + stash if i.get('id') == 'Unknown')
-    unsure = sum(1 for i in items if i.get('unsure') and i.get('id') != 'Unknown')
-    if unknown:
-        what = 'ein unbekanntes Item' if unknown == 1 else f'{unknown} unbekannte Items'
+    bag_unknown = sum(1 for i in items if _unknown(i))
+    lager_unknown = sum(1 for e in stash if _unknown(e))
+    unsure = sum(1 for i in items if i.get('unsure') and not _unknown(i))
+    fix = 'Inventar im Bus ganz öffnen, Overlays aus, dann F8. Oder unter „Prüfen“ von Hand berichtigen.'
+    if bag_unknown:
+        what = 'ein unbekanntes Item' if bag_unknown == 1 else f'{bag_unknown} unbekannte Items'
+        what += ' im Rucksack'
     elif unsure > UNSURE_MAX:
-        what = f'{unsure} unsicher erkannte Items'
+        what = f'{unsure} unsicher erkannte Items im Rucksack'
+    elif lager_unknown:
+        what = 'ein Lager-Item nicht erkannt' if lager_unknown == 1 else f'{lager_unknown} Lager-Items nicht erkannt'
+        fix = 'Inventar ganz öffnen, Overlays aus und F8 drücken, damit der Rechner das Lager neu durchscrollt.'
     else:
         return None
-    return (f'F9 gesperrt: {what} – die Erkennung passt gerade nicht. Inventar im Bus ganz öffnen, Overlays aus, '
-            'dann F8. Oder unter „Prüfen“ von Hand berichtigen.')
+    return f'F9 gesperrt: {what} – die Erkennung passt gerade nicht. {fix}'
 
 
 def hidden_stash(info: dict) -> int:
@@ -512,6 +582,15 @@ def _cell_order(n):
     return (r, c)
 
 
+def carry_unsure(cur_items: list, new_items: list) -> list:
+    """Unsicher-Markierung des neuen Scans auf die gleiche Anordnung uebertragen (sonst prueft F9 den alten Stand);
+    von Hand berichtigte Items bleiben sicher."""
+    def key(i):
+        return str(i.get('id')), str(i.get('r')), tuple(sorted(map(str, i.get('cells') or []))), str(i.get('rot'))
+    fresh = {key(i): bool(i.get('unsure')) for i in new_items}
+    return [i if i.get('corrected_from') or key(i) not in fresh else {**i, 'unsure': fresh[key(i)]} for i in cur_items]
+
+
 def _signature(board):
     """Was die Rechnung beeinflusst: Feld-Items mit Zellen, Lager-Items, Feldform."""
     # Drehung gehoert dazu: gleiche Zellen, andere Markierungsrichtung = anderer Wert
@@ -652,6 +731,7 @@ class App:
         self.holds = self._init_holds()  # Haltezeiten Maus (s); im Spiel einstellbar 0,1-3 s; gespeichert
         # 'alle' | 'nah' | 'fern' (nur diese Waffenart planen, andere verkaufen); gespeichert, Standard Fernkampf
         self.weapon_mode = _load_prefs().get('weapon_mode', WEAPON_MODE_DEFAULT)
+        self.void_keep = _load_void_keep()
         self.coop_mode, self.coop_cross = self._init_coop()   # Koop experimentell: 'aus' (Standard) | 'auto' | 'an'
         self.scrap = None                 # Schrott-Bestand (vom Spieler eingetragen oder beim Scan abgelesen)
         self.scrap_manual = False         # True: der eingetragene Wert gilt, der Scan ueberschreibt ihn nicht
@@ -686,6 +766,7 @@ class App:
         up_board = {**{k: v for k, v in up_board.items() if k != 'no_merge'}, 'only': board['only'],
                     'excluded': board['excluded'],
                     **({'no_merge': board['no_merge']} if 'no_merge' in board else {})}   # Koop-Einstellung wirkt nur auf die Rechnung                 # erst aufwerten (2 gleiche -> 1 hoehere Stufe), dann planen
+        up_board = with_void(up_board, getattr(self, 'void_keep', {}))
         try:
             loaded = M.load_board(up_board)
         except (TypeError, AttributeError, KeyError) as e:  # falsche Typen in Feldern -> wie Formatfehler behandeln
@@ -1313,8 +1394,9 @@ class App:
                                    game_count=game[0] if game else None,
                                    bag_count=len(res.get('items') or []))
         if cur is not None and _signature(cur) == _signature(board) and not (scrap_new and _has_chest(board)):
-            with self.lock:
-                self.board = {**cur, 'stash_info': board['stash_info']}
+            with self.lock:                              # gleiche Anordnung: Unsicher-Markierungen trotzdem frisch
+                self.board = {**cur, 'stash_info': board['stash_info'],
+                              'items': carry_unsure(cur.get('items') or [], board.get('items') or [])}
                 self.rev += 1
             return False
         self.set_board(board, source='scan')
@@ -1363,6 +1445,21 @@ class App:
             self.rev += 1
             board = self.board
         if board is not None:
+            self.set_board(_raw_board(board), source='settings')
+
+    def set_void(self, item_id, must):
+        """POST /void: Item muss bei der Leeren im Rucksack liegen (True) oder darf raus (False); neu rechnen."""
+        if not isinstance(item_id, str) or item_id not in M.ITEMS:
+            raise ValueError('Unbekanntes Item')
+        if not isinstance(must, bool):
+            raise ValueError('"must" muss true oder false sein')
+        with self.lock:
+            keep = {**self.void_keep, item_id: must}
+            _save_void_keep(keep)
+            self.void_keep = keep
+            self.rev += 1
+            board = self.board
+        if board is not None and has_void(board):
             self.set_board(_raw_board(board), source='settings')
 
     def set_item_state(self, item_id, state):
@@ -1835,6 +1932,7 @@ class App:
                         auto=dict(available=self.auto is not None, on=bool(self.auto and self.auto.enabled.is_set()),
                                   status=self.auto_status),
                         doubt=scan_doubt(self.board),
+                        void=void_view(self.board, self.void_keep),
                         board=self.board, merges=list(self.merges), warnings=loaded['warnings'] if loaded else [],
                         grid=dict(cols=loaded['cols'], rows=loaded['rows'], cells=sorted([x, y] for x, y in loaded['cellset'])) if loaded else None,
                         views=self.views)
@@ -1985,6 +2083,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.set_excluded(body.get('id'), body.get('on'))
             elif path == '/item_state':
                 self.app.set_item_state(body.get('id'), body.get('state'))
+            elif path == '/void':
+                self.app.set_void(body.get('id'), body.get('must'))
             elif path == '/setup':
                 self.app.finish_setup(body)
             elif path == '/scrap':

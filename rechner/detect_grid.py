@@ -129,9 +129,15 @@ def bag_region(a: np.ndarray, panel: int | None = None) -> tuple[int, int, int, 
     reg = _region(m)
     m[:, left:] |= _tile_mask(a[:, left:])
     wide = _region(m)
-    if reg is None or (wide is not None and _area(wide) > REGION_GROW * _area(reg)):
+    if reg is None or (wide is not None and _area(wide) > REGION_GROW * _area(reg) and _contains(wide, reg)):
         return wide
     return reg
+
+
+def _contains(outer: tuple[int, int, int, int], inner: tuple[int, int, int, int]) -> bool:
+    """Der Kachelbereich muss die Mitte der braunen Tasche enthalten (sonst gewinnt z. B. eine fremde graue Flaeche)."""
+    cx, cy = (inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2
+    return outer[0] <= cx <= outer[2] and outer[1] <= cy <= outer[3]
 
 
 def _area(reg: tuple[int, int, int, int]) -> int:

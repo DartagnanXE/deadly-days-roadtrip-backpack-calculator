@@ -35,7 +35,7 @@ INIT = os.path.join(ROOT, 'rechner', '__init__.py')
 VERSION_INFO = os.path.join(ROOT, 'werkzeuge', 'version_info.txt')
 
 PERSONAL_FILES = ('nie_verkaufen.json', 'werkbank.json', 'anbau_verboten.json', 'einstellungen.json',
-                  'zielwaffen.json', 'items_aus.json', 'spielort.json')   # in daten/, entstehen zur Laufzeit
+                  'zielwaffen.json', 'items_aus.json', 'spielort.json', 'leere.json')   # in daten/, entstehen zur Laufzeit
 PERSONAL_DIRS = ('logs', 'analyse', 'daten/builds', 'daten/spiel')         # daten/spiel: beim Spieler ausgelesen
 GAME_FILES = ('items.json', 'data.json', 'fd_values.json', 'weapons.json', 'selectors.json')  # alte Lage in daten/
 FORBIDDEN_FILES = frozenset('daten/' + n for n in PERSONAL_FILES + GAME_FILES)

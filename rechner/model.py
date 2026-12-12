@@ -283,6 +283,7 @@ class Inst:
     """Ein Item auf dem Feld. fixed_cells: unbekanntes Item, bleibt an seinem Platz und zaehlt 0."""
 
     def __init__(self, k, item_id, rarity, fixed_cells=None):
+        self.must = False                   # Die Leere: muss im Rucksack liegen (Spieler-Auswahl)
         self.k, self.id, self.r = k, item_id, rarity
         self.known = fixed_cells is None
         if not self.known:
@@ -684,7 +685,7 @@ def _hands_and_weapons(on, B, side, WG):
 
 
 VOID = 'Void'
-VOID_ROUNDS = 3   # freie Haende haengen von der Waffenwahl ab und die vom Bonus: so oft angleichen
+MUST_MISS = 1e-3   # je Pflicht-Item ausserhalb des Rucksacks (abwerten statt verbieten, wie OVER_HANDS)
 
 
 def _void_bonus(on, B, free, empty):
@@ -697,20 +698,23 @@ def _void_bonus(on, B, free, empty):
 
 
 def _void(on, B, side, WG, empty):
-    """Die Leere: markierte Waffen und Wurf-Items +x je freier Hand und +y je leerem Rucksackfeld. Freie Haende =
-    verfuegbar - benutzt nach der Waffenwahl, die selbst vom Bonus abhaengt -> bis VOID_ROUNDS-mal angleichen.
+    """Die Leere: markierte Waffen und Wurf-Items +x je freier Hand und +y je leerem Rucksackfeld. Die Waffenwahl
+    haengt selbst vom Bonus ab: genommen wird die groesste Zahl freier Haende f, bei der nach der Waffenwahl mit
+    Bonus(f) wirklich mindestens f Haende frei bleiben (f = 0 geht immer; nie zu viel Bonus).
     Koop: freie Haende beider Spieler zusammen (NEEDS_REVIEW). Rueckgabe (freie Haende, leere Felder) oder None."""
     if not any(B[i.k]['void_h'] or B[i.k]['void_s'] for i in on):
         return None
-    free = None
-    for _ in range(VOID_ROUNDS):
+    avail = sum(2 + sum(val('FD_RobotArm_Hands', i.r) for i in on if i.id == 'RobotArm' and (side is None or
+                                                                                         side[i.k] == p))
+                for p in ((0,) if side is None else (0, 1)))
+    free = 0
+    for f in range(int(avail + 1e-9), 0, -1):
         trial = {k: dict(v) for k, v in B.items()}
-        _void_bonus(on, trial, free or 0, empty)
-        _, _, used, avail, _ = _hands_and_weapons(on, trial, side, WG)
-        new_free = max(0, avail - used)
-        if new_free == free:
+        _void_bonus(on, trial, f, empty)
+        _, _, used, _, _ = _hands_and_weapons(on, trial, side, WG)
+        if f <= avail - used + 1e-9:
+            free = f
             break
-        free = new_free
     _void_bonus(on, B, free, empty)
     return free, empty
 
@@ -763,6 +767,9 @@ def evaluate(insts, place, cellset, detail=False, weights=None):
             score *= OVER_HANDS ** (need - h_av)
     if straddle:
         score *= COOP_STRADDLE ** straddle
+    missing = sum(1 for i in insts if i.must and place.get(i.k) is None)
+    if missing:                                          # Pflicht-Item (Die Leere) nicht im Rucksack: fast wertlos
+        score *= MUST_MISS ** missing
     if detail:
         ok = straddle == 0 and all(need <= h_av + 1e-9 for _, h_av, need in per)
         return score, dict(equipped=equipped, other=other, links=links, hands=(used, hands_avail), B=B,
@@ -883,6 +890,7 @@ def load_board(board):
             inst = Inst(k, iid, r, fixed_cells=cs)
             spot = (0, min(x for x, y in cs), min(y for x, y in cs))
             fixed.add(k)
+        inst.must = bool(it.get('must')) and k not in fixed
         insts.append(inst)
         place[k] = spot
     cellset = _cellset(board, cols, rows, all_cells)
@@ -927,6 +935,7 @@ def _load_stash(board, insts, place, warnings):
             continue
         inst = Inst(len(insts), iid, r)
         inst.si = si
+        inst.must = bool(it.get('must'))
         insts.append(inst)
         place[inst.k] = None
         ks.append(inst.k)

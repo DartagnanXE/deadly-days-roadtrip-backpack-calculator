@@ -17,6 +17,7 @@ daten/nie_verkaufen.json
 daten/anbau_verboten.json
 daten/zielwaffen.json
 daten/items_aus.json
+daten/leere.json
 daten/spielort.json
 daten/builds/
 logs/

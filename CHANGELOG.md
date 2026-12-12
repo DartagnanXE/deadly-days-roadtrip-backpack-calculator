@@ -20,6 +20,9 @@ Spieldaten kommen aus deinem eigenen Spiel, das Programm ist freie Software.
   liegen, ihr Lagerplatz wird beim Verkaufen mitgerechnet.
 - Die Leere wirkt jetzt im Modell: markierte Waffen und Wurf-Items +40 % je freier Hand und +5 % je leerem
   Rucksackfeld (Super; Epic 20 % / 3 %). Vorher zählte sie 0 und wurde ins Lager gelegt.
+- Karte „Die Leere – was bleibt im Rucksack?“: erscheint, sobald die Leere im Rucksack oder Lager liegt. Angehakte
+  Items bleiben sicher im Rucksack (Standard: alles, was schon drin ist), sonst räumte der Rechner für leere Felder
+  alles aus. Passt die Leere dann nicht dazu, bleibt sie im Lager. Antippen schaltet um, die Wahl wird gespeichert.
 - Dicht belegter Rucksack mit abgesetztem Teil wird wieder ganz erkannt (vorher falsches Raster, unbekannte Items).
 - Sicherheitssperre: Bei unbekannten oder mehr als zwei unsicher erkannten Items baut F9 nicht, ein roter Balken oben
   sagt warum und was zu tun ist.

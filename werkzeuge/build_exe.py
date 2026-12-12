@@ -22,7 +22,7 @@ APP_DIR = os.path.join(DIST, 'RucksackRechner')
 KEEP_DIR = os.path.join(WORK, 'behalten')
 KEEP = [os.path.join('daten', n) for n in ('nie_verkaufen.json', 'werkbank.json', 'anbau_verboten.json', 'builds',
                                            'einstellungen.json', 'zielwaffen.json', 'items_aus.json',
-                                           'spiel', 'spielort.json')]   # spiel/ = beim Spieler ausgelesene Spieldaten
+                                           'spiel', 'spielort.json', 'leere.json')]   # spiel/ = beim Spieler ausgelesene Spieldaten
 KEEP += ['logs', 'analyse']          # analyse/ = Bilder des letzten Lagerdurchlaufs (rechner/auto.py SAVE_DIR)
 # Eigenes Symbol (kein Spielbild): 16x16-Pixel-Rucksack, Zeichen -> Farbe
 ICON_PIXELS = (

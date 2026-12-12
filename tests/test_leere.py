@@ -59,3 +59,19 @@ class VoidTest(unittest.TestCase):
         ev, inc = IE.make_evaluator(st['insts'], st['cellset'], st['place'], M.make_weights())
         self.assertFalse(inc)
         self.assertEqual(ev.score, M.evaluate(st['insts'], st['place'], st['cellset'], weights=M.make_weights()))
+
+
+class MustTest(unittest.TestCase):
+    def test_missing_must_item_is_heavily_penalised(self):
+        st = M.load_board({'grid': {'cols': 8, 'rows': 8}, 'items': [{**PISTOL, 'must': True}, VOID]})
+        wg = M.make_weights()
+        full = M.evaluate(st['insts'], st['place'], st['cellset'], weights=wg)
+        out = {**st['place'], k_of(st, 'Pistol'): None}
+        self.assertLess(M.evaluate(st['insts'], out, st['cellset'], weights=wg), full * 0.01)
+
+    def test_free_hands_never_overstated(self):
+        two = {'id': 'LMG', 'r': 'Epic', 'cells': ['A3', 'B3']}
+        st = M.load_board({'grid': {'cols': 8, 'rows': 8}, 'items': [two, PISTOL | {'cells': ['E5', 'F5']}, VOID]})
+        _, d = M.evaluate(st['insts'], st['place'], st['cellset'], detail=True, weights=M.make_weights())
+        used, avail = d['hands']
+        self.assertLessEqual(d['void'][0], max(0, avail - used))

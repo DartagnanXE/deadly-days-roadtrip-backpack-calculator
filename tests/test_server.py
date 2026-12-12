@@ -543,7 +543,7 @@ class ScanDoubtTest(unittest.TestCase):
         self.assertIn('ein unbekanntes Item', msg)
 
     def test_unknown_in_stash_blocks(self):
-        self.assertIn('2 unbekannte Items', S.scan_doubt({'items': [], 'stash': [{'id': 'Unknown'}, {'id': 'Unknown'}]}))
+        self.assertIn('2 Lager-Items nicht erkannt', S.scan_doubt({'items': [], 'stash': [{'id': 'Unknown'}, {'id': 'Unknown'}]}))
 
     def test_many_unsure_block(self):
         items = [{'id': 'Dart', 'unsure': True} for _ in range(S.UNSURE_MAX + 1)]
@@ -558,3 +558,46 @@ class ScanDoubtTest(unittest.TestCase):
         app.board = {'items': [{'id': 'Unknown', 'cells': ['D3'], 'unsure': True}], 'stash': []}
         with self.assertRaisesRegex(ValueError, 'F9 gesperrt'):
             app.build_plan()
+
+
+class VoidKeepTest(unittest.TestCase):
+    """Die Leere: Pflicht-Items bleiben im Rucksack, sonst raeumt der Optimierer fuer leere Felder alles aus."""
+    BOARD = {'items': [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1']}, {'id': 'HealthKit', 'r': 'Epic', 'cells': ['B1']}],
+             'stash': [{'id': 'Void', 'r': 'Super'}, {'id': 'Grenade', 'r': 'Rare'}]}
+
+    def test_no_void_board_unchanged(self):
+        b = {'items': [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1']}], 'stash': []}
+        self.assertIs(S.with_void(b, {}), b)
+        self.assertIsNone(S.void_view(b, {}))
+
+    def test_default_bag_stays_stash_free(self):
+        b = S.with_void(self.BOARD, {})
+        self.assertTrue(all(i.get('must') for i in b['items']))
+        self.assertEqual([e.get('must') for e in b['stash']], [None, None])
+
+    def test_player_choice(self):
+        b = S.with_void(self.BOARD, {'HealthKit': False, 'Grenade': True})
+        self.assertEqual([i.get('must') for i in b['items']], [True, None])
+        self.assertEqual([e.get('must') for e in b['stash']], [None, True])
+
+    def test_view_lists_each_item_once(self):
+        v = S.void_view(self.BOARD, {'HealthKit': False})
+        self.assertEqual([(x['id'], x['where'], x['must']) for x in v['items']],
+                         [('LMG', 'bag', True), ('HealthKit', 'bag', False), ('Grenade', 'lager', False)])
+        self.assertFalse(v['in_bag'])
+
+    def test_carry_unsure(self):
+        cur = [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1'], 'unsure': False},
+               {'id': 'Rat', 'r': 'Rare', 'cells': ['B1'], 'unsure': True, 'corrected_from': 'Unknown'}]
+        new = [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1'], 'unsure': True}]
+        out = S.carry_unsure(cur, new)
+        self.assertTrue(out[0]['unsure'])
+        self.assertTrue(out[1]['unsure'] and out[1]['corrected_from'])
+
+    def test_unknown_id_blocks(self):
+        self.assertIn('unbekanntes Item', S.scan_doubt({'items': [{'id': 'FutureItem', 'cells': ['A1']}]}))
+
+    def test_lager_unknown_message_without_fix_card(self):
+        msg = S.scan_doubt({'items': [], 'stash': [{'id': 'Unknown'}]})
+        self.assertIn('Lager-Item nicht erkannt', msg)
+        self.assertNotIn('Prüfen', msg)
