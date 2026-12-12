@@ -1,0 +1,109 @@
+{
+ "source": {
+  "rarity_price_multiplier": "Spieldateien: Rarity-Assets, Feld RarityPriceMultiplier",
+  "formula_constants": "Verkaufs- und Reparaturformel des Spiels (Faktoren 12, 8, 1,5); deckt sich mit dem Community-Wiki",
+  "bag_rarities": "Spieldateien: ItemData_Backpack_* (MinimumItemRarity/MaximumItemRarity)",
+  "common_multiplier": "https://deadlydaysroadtrip.unpacked.wiki/topics/shops/ (Tabelle: Common Verkauf intakt 12, kaputt/Bag 8, Reparatur Tag x1 12), abgerufen 10.12.2026",
+  "day_multiplier": "Wiki shops: Reparatur x Tagesmultiplikator, beginnt bei 1, +1 alle 8 Tage"
+ },
+ "rarity_price_multiplier": {
+  "Common": 1.0,
+  "Uncommon": 1.5,
+  "Rare": 2.0,
+  "Epic": 3.0,
+  "Super": 5.0,
+  "Legendary": 5.0,
+  "Mythic": 7.0,
+  "Ultimate": 9.0,
+  "Character": 6.0,
+  "Special": 6.0
+ },
+ "formula": {
+  "repair_cost": "trunc( MapLoopMult * roundf(12 * RarityPriceMultiplier) )",
+  "map_loop_multiplier": "max( trunc(N / 8) + 1, 1.0 ), N = Zaehler im Laufzustand (vermutlich Zahl gespielter Karten im Lauf, NEEDS_REVIEW)",
+  "sell_value": "base = roundf(8 * RarityPriceMultiplier); wenn Item kein Rucksack (ItemData.IsBag) und nicht kaputt (ItemInstance.Broken): base = roundf(base * 1.5); Ergebnis = base + 15 * Anzahl AppliedModifierEntries",
+  "rarity_null_fallback": "ohne Seltenheit: Faktor 1 -> Reparatur 12, Verkauf 8"
+ },
+ "repair_cost": {
+  "Common": "NEEDS_REVIEW",
+  "Uncommon": 18,
+  "Rare": 24,
+  "Epic": 36,
+  "Super": 60,
+  "Legendary": 60,
+  "Mythic": 84,
+  "Ultimate": 108,
+  "Character": 72,
+  "Special": 72
+ },
+ "repair_cost_note": "Basiswert (MapLoopMult = 1, d. h. in der ersten 8er-Runde der Karten)",
+ "sell_value": {
+  "intact": {
+   "Common": "NEEDS_REVIEW",
+   "Uncommon": 18,
+   "Rare": 24,
+   "Epic": 36,
+   "Super": 60,
+   "Legendary": 60,
+   "Mythic": 84,
+   "Ultimate": 108,
+   "Character": 72,
+   "Special": 72
+  },
+  "broken_or_bag": {
+   "Common": "NEEDS_REVIEW",
+   "Uncommon": 12,
+   "Rare": 16,
+   "Epic": 24,
+   "Super": 40,
+   "Legendary": 40,
+   "Mythic": 56,
+   "Ultimate": 72,
+   "Character": 48,
+   "Special": 48
+  },
+  "per_modifier_bonus": 15
+ },
+ "per_item_overrides": {},
+ "per_item_overrides_note": "InventoryItemData hat kein Preisfeld (Reflection-Liste vollstaendig gelesen); Preise haengen nur an Seltenheit, Rucksack-Status, Kaputt-Status und Modifikatoren.",
+ "expansions": {
+  "Backpack_1Slot_1x1": {
+   "rarity": "Common",
+   "sell_value": "NEEDS_REVIEW"
+  },
+  "Backpack_2Slot_1x2": {
+   "rarity": "Common",
+   "sell_value": "NEEDS_REVIEW"
+  },
+  "Backpack_3Slot_1x3": {
+   "rarity": "Uncommon",
+   "sell_value": 12
+  },
+  "Backpack_3Slot_2x2_L": {
+   "rarity": "Uncommon",
+   "sell_value": 12
+  },
+  "Backpack_4Slot_2x2": {
+   "rarity": "Rare",
+   "sell_value": 16
+  },
+  "Backpack_4Slot_2x3_Zigzag": {
+   "rarity": "Rare",
+   "sell_value": 16
+  },
+  "Backpack_4Slot_3x2_T": {
+   "rarity": "Rare",
+   "sell_value": 16
+  },
+  "Backpack_5Slot_3x3_T": {
+   "rarity": "Rare",
+   "sell_value": 16
+  },
+  "Backpack_6Slot_2x3": {
+   "rarity": "Epic",
+   "sell_value": 24
+  }
+ },
+ "expansions_note": "Kein eigenes Erweiterungs-Kostenfeld gefunden: Rucksaecke sind normale Items (IsBag); Verkauf ohne x1.5. Kaufpreise bei Haendlern (Price/PriceFactor im Haendler-Widget, DDT_MerchantTable) NEEDS_REVIEW.",
+ "notes": "Common: RarityPriceMultiplier nicht im Asset serialisiert (= C++-Default des Rarity-Konstruktors, nicht ermittelt) -> NEEDS_REVIEW; ist der Default 1.0, gilt Reparatur 12, Verkauf 12 heil / 8 kaputt. Zuordnung der Felder Broken und IsBag abgeleitet (~80 %). Zeit-Einstellungen RepairTime/SellTime betreffen nur die Haltedauer der Taste. Meta-Upgrades (ScrapGainMultiplier, FreeRepairChance, Weekly DoubleScrap) wirken ausserhalb dieser Funktionen und sind nicht eingerechnet."
+}

@@ -1,0 +1,125 @@
+﻿RUCKSACK-RECHNER 1.1.0 für Deadly Days: Roadtrip
+================================================
+Inoffizielles Hilfsprogramm von Musketier Software (musketier.net).
+Kein Produkt des Spiel-Entwicklers.
+
+Der Rechner liest dein Inventar vom Bildschirm, rechnet die beste Anordnung für deinen Rucksack
+aus und zeigt dir, wie du dorthin kommst. Auf Wunsch baut er selbst um.
+
+
+START IN 3 SCHRITTEN
+--------------------
+1. ZIP entpacken: Rechtsklick auf die ZIP-Datei > „Alle extrahieren …“.
+   Immer alles entpacken, nicht nur die Exe herausziehen.
+
+2. Im entpackten Ordner „RucksackRechner“ die Datei RucksackRechner.exe doppelklicken.
+   Beim ersten Start sucht der Rechner dein installiertes Spiel (über Steam) und liest daraus einmal
+   die Item-Daten und -Bilder. Das dauert ein paar Sekunden. Findet er das Spiel nicht, fragt er
+   nach dem Ordner „Deadly Days Roadtrip“. Danach geht das Fenster des Rechners auf.
+   Zeigt Windows „Der Computer wurde durch Windows geschützt“: auf „Weitere Informationen“,
+   dann auf „Trotzdem ausführen“ klicken. Die Warnung kommt, weil das Programm nicht signiert ist.
+
+3. Deadly Days starten, im Bus das Inventar öffnen und eine Taste drücken:
+
+   F8   Erfassen: Der Rechner scrollt einmal durch dein Lager, erkennt alle Items und rechnet
+        den besten Aufbau. Das Ergebnis steht im Fenster des Rechners.
+   F9   Umbauen. Was F9 tut, stellst du oben im Rechner ein:
+        „Nur Anleitung“  zeigt Endbild und Schrittliste, du baust selbst um.
+        „Automatisch“    der Rechner verkauft, wertet auf und sortiert selbst mit der Maus.
+   F10  Sofort anhalten.
+
+   Am Ende drückst du im Spiel selbst auf „Bestätigen“. Das macht der Rechner nie.
+   Für den Anfang empfohlen: „Nur Anleitung“.
+
+
+WAS DER RECHNER TUT – UND WAS NICHT
+-----------------------------------
+- Er schaut nur auf das Bild des Spielfensters. Fenster darüber (Chat, Browser,
+  Benachrichtigungen) sind darin nicht zu sehen.
+- Item-Daten und -Bilder liest er aus deiner eigenen Spielinstallation. Die Spieldateien liest er
+  nur, er ändert sie nicht. Nach einem Spiel-Update liest er beim nächsten Start von selbst neu.
+- Alles läuft offline auf deinem PC. Er schickt keine Daten nach außen und braucht kein Konto.
+- Die Maus bewegt er nur, wenn du eine Taste drückst:
+    F8                      Zeiger aufs Lager und durchscrollen (kein Klick, keine Änderung).
+    F9 „Automatisch“        verkaufen, aufwerten, Items verschieben.
+    F9 „Nur Anleitung“      gar nicht.
+- Fasst du während F8 oder F9 die Maus an, hält er sofort an. Das ist Absicht.
+- „Bestätigen“ im Spiel drückst immer du selbst. Spieldateien und Spielstände ändert er nicht.
+- Er speichert nur in seinem eigenen Ordner:
+    daten\      deine Einstellungen und gespeicherten Builds
+    daten\spiel\  die aus deinem Spiel gelesenen Item-Daten und -Bilder
+    logs\       Protokoll für die Fehlersuche
+    analyse\    Bilder des letzten Lagerdurchlaufs (zur Fehlersuche, werden jedes Mal ersetzt)
+- Die Werte sind ein Rechenmodell aus den Spieldaten, keine Messung im Spiel. Einige seltene
+  Items (z. B. Handspiegel, Glücksklee, Radar) haben im Modell noch keine Wirkung.
+
+
+SYSTEMVORAUSSETZUNGEN
+---------------------
+- Windows 10 oder 11, 64 Bit. Keine Installation nötig.
+- Deadly Days: Roadtrip ist auf dem PC installiert (Steam).
+- Spiel in 1920×1080 (so getestet). Für andere Auflösungen gibt es in den Einstellungen einen
+  Skalier-Modus; der ist ungetestet.
+- Das Fenster nutzt Microsoft Edge WebView2. Das ist bei Windows 11 dabei, bei Windows 10 meist auch.
+
+
+HILFE BEI PROBLEMEN
+-------------------
+Beim Start: „Deadly Days: Roadtrip wurde nicht gefunden“
+    Im Ordnerfenster den Spielordner wählen. Steam zeigt ihn über Rechtsklick auf das Spiel >
+    Verwalten > Lokale Dateien durchsuchen. Der Rechner merkt sich den Ordner.
+
+„Spiel nicht gefunden“ bei F8 oder F9
+    Deadly Days starten und nicht minimieren. Hilft das nicht: Rechner schließen und neu starten.
+
+F8 oder F9 tun nichts
+    Ist im Spiel das Inventar im Bus offen? Belegt ein anderes Programm (z. B. Aufnahme-Software)
+    die Tasten F8, F9 oder F10? Dann dort umstellen oder das Programm schließen.
+
+„Maus wurde bewegt“, der Umbau hat angehalten
+    Du hast die Maus berührt. Im Spiel nachsehen, was schon umgebaut ist, dann F8 und wieder F9.
+
+Lager nicht vollständig erkannt, Anzahl stimmt nicht
+    Overlays für das Spiel ausschalten (Discord, Steam). Sie zeichnen ins Spielbild und verdecken
+    die Lagerleiste. Inventar ganz öffnen und F8 noch einmal drücken.
+
+Verkaufen oder Reparieren klappt nicht
+    Die Haltezeiten im Rechner (Einstellungen, Standard 2,0 s / 1,2 s) müssen zum Spiel passen.
+
+Das Spiel lehnt ein Aufwerten ab
+    Der Rechner merkt sich die Grenze deiner Werkbank und plant beim nächsten Mal ohne diesen Schritt.
+
+Statt des Fensters geht der Browser auf
+    Der Rechner läuft trotzdem, eben im Browser. Für das eigene Fenster die
+    „Microsoft Edge WebView2 Runtime“ von Microsoft installieren.
+
+Fehler melden
+    Den Ordner „logs“ zippen und mit einer kurzen Beschreibung und einem Screenshot an die Person
+    schicken, von der du den Rechner hast. Das Protokoll enthält den Programmpfad, oft mit deinem
+    Windows-Benutzernamen; schau es vorher kurz an. Bilder aus „analyse“ nur nach Ansehen beilegen.
+
+
+NEUE VERSION
+------------
+Neue Version in einen eigenen Ordner entpacken. Was neu ist, steht in CHANGELOG.md.
+
+
+HERAUSGEBER
+-----------
+Musketier Software · musketier.net · (c) 2026.
+Freie Software unter der GNU General Public License Version 3 (siehe LIZENZ.txt). Du darfst sie
+nutzen, weitergeben und ändern; geänderte Fassungen müssen ebenfalls unter der GPL stehen.
+Der vollständige Quelltext liegt im Ordner „Quelltext“ bei. Ohne jede Gewährleistung.
+Enthält den Kraken-Entpacker „ooz“ von Powzix (GPLv3, Quelltext unter Quelltext\ooz).
+Weitere Fremdsoftware und ihre Lizenzen: DRITTANBIETER.txt.
+
+
+ZUM SPIEL / RECHTE DRITTER
+--------------------------
+„Deadly Days: Roadtrip“ ist ein Spiel von Pixelsplit (Publisher: Sidekick Publishing),
+Copyright Pixelsplit Games GmbH (Angaben laut Steam-Shopseite, abgerufen 11.12.2026).
+Spieltitel, Item-Namen, Item-Symbole und Spielwerte gehören ihren Rechteinhabern. Dieses Paket enthält
+keine Spieldateien, Item-Bilder oder Item-Texte: Der Rechner liest sie erst auf deinem PC aus deiner
+eigenen, gekauften Spielinstallation, nur zur privaten Nutzung. Die GPL gilt nur für den Code des Rechners.
+Dieses Werkzeug ist inoffiziell und steht in keiner Verbindung zu Pixelsplit oder Sidekick Publishing;
+es wird von ihnen weder unterstützt noch geprüft. Nutzung auf eigene Verantwortung.

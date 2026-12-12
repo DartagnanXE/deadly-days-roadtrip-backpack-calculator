@@ -1,0 +1,2003 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rucksack-Rechner</title>
+<link rel="icon" href="data:,">
+<style>
+/* Rucksack-Rechner, Oberflaeche nach dem Spiel: Lager (Holz), Rucksack (Leder), Werkbank (Lasche rechts).
+   Eine Datei, keine Fremdquellen (der Server liefert nur plan.html, /state, /catalog, /icons).
+   Nur-Dunkel ist gewollt: die Seite bildet die Spieloberflaeche nach (Farben im Spiel gemessen). */
+:root{color-scheme:dark;
+  --bg:#111237;--bg2:#181a45;--bg3:#20235a;--line:#2f3470;--ink:#eef0ff;--mute:#b0b5dc;
+  --gold:#ffc83d;--mark:#7cf0b0;--warn:#ffb454;--hot:#ff6b5a;--blue:#7fb2ff;
+  --leather:#2a1715;--cell:#62453b;--gap:#4e382f;--wood:#423124;--wood2:#503c2d;--cloth:#a89073;--plaque:#373746;--bench:#ccac8a;
+  --r1:6px;--r2:10px;--r3:14px;--sh:0 10px 0 #0a0b26;
+  --f:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--f)}
+button,input,select{font:inherit;color:inherit}
+h2,h3{margin:0;font-weight:700}
+h2{font-size:17px}
+h3{font-size:15px}
+.mute{color:var(--mute)}
+.sfoot{margin:28px 0 0;padding:0 16px 16px;text-align:center;font-size:12.5px;color:var(--mute)}
+.sfoot p{margin:0}
+.sfoot .legal{margin-top:4px;font-size:11.5px}
+.gap-t{color:var(--warn)}
+.ok-t{color:var(--mark)}
+.err-t{color:var(--hot)}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+/* ---------- Kopfleiste ---------- */
+.bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:12px 18px;background:var(--bg2);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;font-size:14px}
+.brand img{width:32px;height:32px;image-rendering:pixelated}
+.stat{flex:1 1 300px;display:grid;gap:4px}
+.stat p{margin:0;font-weight:700}
+.prog{height:8px;background:#0b0c2a;border-radius:4px;overflow:hidden}
+.prog b{display:block;height:100%;width:0;background:var(--mark);transition:width .4s}
+.prog.idle b{background:#5c64a8}
+.stat small{font-size:13px;color:var(--mute)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.btn{min-height:44px;padding:0 16px;border-radius:var(--r2);border:2px solid var(--line);background:var(--bg3);font-weight:700;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#5d63a8}
+.btn:active{transform:translateY(1px);filter:brightness(.92)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.pri{background:var(--gold);border-color:var(--gold);color:#241a00}
+.btn.stop{background:var(--hot);border-color:var(--hot);color:#1d0300}
+.btn.busy{cursor:progress}
+.btn kbd{font:inherit;font-size:12px;opacity:.75;margin-left:4px}
+.btn.small{min-height:32px;padding:0 10px;font-size:13px}
+/* ---------- Buehne ---------- */
+.stage{display:grid;grid-template-columns:250px minmax(0,1fr) 330px auto;gap:18px;padding:18px;align-items:start}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r3);padding:14px}
+.card + .card{margin-top:12px}
+/* Lager: Holzkiste mit Tuch und Schild wie im Spiel */
+.lager{position:relative;display:flex;flex-direction:column;border-radius:var(--r2);background:repeating-linear-gradient(90deg,var(--wood) 0 46px,#3a2a1f 46px 48px,var(--wood2) 48px 94px,#3a2a1f 94px 96px);box-shadow:inset 0 0 0 6px #33251b,var(--sh);padding:62px 14px 12px;min-height:420px}
+.lager::before{content:"";position:absolute;left:-4px;right:-4px;top:-4px;height:46px;border-radius:8px 8px 14px 14px;background:linear-gradient(#b9a184,var(--cloth));box-shadow:0 4px 0 #7d6a52}
+.plaque{position:absolute;left:50%;top:6px;transform:translateX(-50%);z-index:1;background:var(--plaque);color:#f2f2f6;padding:6px 16px;border-radius:5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;font-size:15px}
+.foot{margin-top:auto;position:relative;top:4px;background:#91847a;color:#1c1712;border-radius:6px;padding:6px 10px;font-size:13px;line-height:1.35}
+.foot b{font-weight:800}
+.foot .lnk{background:none;border:0;padding:0;text-decoration:underline;cursor:pointer;color:#1c1712;font-weight:700;min-height:24px}
+#lagerBody{margin-bottom:14px}
+.lgrp{margin-top:10px}
+.lgrp h3{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#f3e6d4;text-shadow:0 1px 0 #000;margin-bottom:6px}
+.lgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ltile{position:relative;aspect-ratio:1;border-radius:6px;background:var(--rc);box-shadow:inset 0 0 0 2px rgba(255,255,255,.32),0 3px 0 rgba(0,0,0,.35);display:grid;place-items:center;cursor:default;padding:6px}
+.ltile img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+.ltile.shaped{background:rgba(28,22,16,.55)}
+.ltile .shp{position:relative;display:block}
+.ltile .shp .tc{position:absolute;background:var(--rc);border:0 solid rgba(255,255,255,.38)}
+.ltile .shp img{position:absolute;inset:0;z-index:1}
+.ltile .shp .nm{position:absolute;inset:0;display:grid;place-items:center;z-index:1}
+.ltile .nm{font-size:12px;font-weight:700;color:#14102a;text-align:center}
+.ltile .tag{position:absolute;left:4px;bottom:4px;font-size:11px;font-weight:800;padding:0 5px;border-radius:4px;background:#0d0e2b;color:#fff}
+.ltile .tag.sell{background:#5a1a12}
+.ltile .tag.take{background:#0f4a30}
+.ltile .tag.keep{background:#4a3a08}
+.ltile .acts2{position:absolute;right:3px;top:3px;display:flex;flex-direction:column;gap:3px}
+.ltile .acts2 button{min-height:24px;padding:0 6px;border-radius:5px;border:1px solid #0d0e2b;background:#f3efe6;color:#1c1712;font-size:11px;font-weight:800;cursor:pointer}
+.lager.scanning .lscan{display:block}
+.lscan{display:none;position:absolute;left:8px;right:8px;top:56px;bottom:90px;pointer-events:none;overflow:hidden;border-radius:6px}
+.lscan::after{content:"";position:absolute;left:0;right:0;height:40px;background:linear-gradient(transparent,rgba(124,240,176,.35),transparent);animation:scan 1.6s linear infinite}
+@keyframes scan{from{top:-40px}to{top:100%}}
+.lempty{color:#f3e6d4;font-size:13px;text-shadow:0 1px 0 #000;margin:8px 2px}
+/* Mitte: Ansicht, Live-Leiste, Rucksack */
+.tools{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:12px}
+.seg{display:inline-flex;background:#0b0c2a;border:1px solid var(--line);border-radius:var(--r2);padding:3px}
+.seg button{min-height:38px;padding:0 14px;border:0;border-radius:7px;background:none;font-weight:700;cursor:pointer;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--gold);color:#241a00}
+.chk{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--gold)}
+.live{display:none;border:2px solid var(--gold);border-radius:var(--r2);background:#241f12;padding:10px 12px;margin-bottom:12px}
+.live.on{display:block}
+.live p{margin:0;font-weight:700}
+.live small{color:#e8dcb8}
+.live .prog{margin-top:6px}
+.live .prog b{background:var(--gold)}
+.bags{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.bags.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bags.two .it .bd{transform:scale(.7);transform-origin:top left}
+.bagw h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0 0 6px 4px}
+.bag{background:var(--leather);border-radius:22px;padding:clamp(12px,2.2vw,26px);box-shadow:inset 0 0 0 3px #1a0d0b,var(--sh)}
+.board{position:relative;width:100%;max-height:72vh;margin:0 auto}
+.empty{padding:56px 20px;text-align:center;color:#e6d7cc}
+.empty b{color:#fff}
+.rim{position:absolute;background:#3b2420;border-radius:7px}
+.cell{position:absolute;background:var(--cell);box-shadow:inset 0 0 0 1.5px var(--gap);border-radius:3px}
+.cell.xcell{box-shadow:inset 0 0 0 2px var(--gold)}
+.it{position:absolute;outline:none;pointer-events:none}
+.it .tc,.it .bd{pointer-events:auto}
+.it .tc{position:absolute;background:var(--rc);border:0 solid rgba(255,255,255,.38)}
+.it img{position:absolute;left:50%;top:50%;image-rendering:pixelated;pointer-events:none;z-index:1}
+.it .nm{position:absolute;inset:6%;display:grid;place-items:center;text-align:center;font-weight:700;font-size:12px;color:#14102a;z-index:1;overflow:hidden;line-height:1.1}
+.it.dim{opacity:.32}
+.it:focus-visible .tc{border-color:#fff}
+.it .bd{position:absolute;z-index:3;height:18px;min-width:18px;padding:0 5px;border-radius:9px;font:800 11px/18px var(--f);text-align:center}
+.it .bd.q{right:2px;top:2px;background:var(--warn);color:#241a00}
+.it.unknown .bd.q{background:var(--hot)}
+.it .bd.lg{left:2px;top:2px;background:var(--mark);color:#06281a}
+.it .bd.br{left:2px;bottom:2px;background:#ffdede;color:#5a0a00}
+.it.unsure .tc{border-style:dashed;border-color:var(--warn)}
+.it.unknown .tc{border-style:dashed;border-color:var(--hot)}
+.it.main-w img{filter:drop-shadow(0 0 3px var(--gold)) drop-shadow(0 0 7px var(--gold))}
+.it.cur img{filter:brightness(1.15) drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px #fff)}
+.it.src img{animation:glowG 1.1s ease-in-out infinite alternate}
+.it.dst img{animation:glowM 1.1s ease-in-out infinite alternate}
+.it.act{z-index:4}
+.it.act .tc{border-color:#fff;border-style:solid}
+.it.act img{animation:glowW .8s ease-in-out infinite alternate}
+@keyframes glowG{from{filter:brightness(1.05) drop-shadow(0 0 2px #ffc83d)}to{filter:brightness(1.35) drop-shadow(0 0 10px #ffc83d)}}
+@keyframes glowM{from{filter:brightness(1.05) drop-shadow(0 0 2px #7cf0b0)}to{filter:brightness(1.35) drop-shadow(0 0 10px #7cf0b0)}}
+@keyframes glowW{from{filter:brightness(1.1) drop-shadow(0 0 2px #fff)}to{filter:brightness(1.4) drop-shadow(0 0 12px #fff)}}
+svg.ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+.tgt,.frm{animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{from{opacity:.45}to{opacity:1}}
+.info{min-height:2.8em;margin:10px 2px 0;color:var(--mute)}
+.info b{color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:20px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.warns{margin:10px 0 0;padding:8px 12px 8px 28px;border:1px solid var(--warn);border-radius:var(--r2);font-size:14px}
+.warns:empty{display:none}
+/* Seite: Werte */
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fig{background:#0f1035;border:1px solid var(--line);border-radius:var(--r2);padding:8px 10px}
+.fig span{display:block;font-size:12px;color:var(--mute)}
+.fig strong{font-size:20px;font-variant-numeric:tabular-nums;color:var(--gold)}
+.chart{width:100%;height:90px;display:block;margin-top:8px;background:#0b0c2a;border-radius:var(--r1)}
+.w{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.wh{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.wh small{color:var(--mute);font-size:12px;white-space:nowrap}
+.wbar{height:8px;background:#0b0c2a;border-radius:4px;margin:6px 0;overflow:hidden}
+.wbar b{display:block;height:100%;background:var(--gold)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chips span{font-size:12px;padding:1px 8px;border-radius:999px;background:#0b0c2a;border:1px solid var(--rc,var(--line));white-space:nowrap}
+/* Werkbank: Lasche rechts, aufklappbar */
+.bench{position:relative;display:flex;align-items:flex-start}
+.btab{writing-mode:vertical-rl;transform:rotate(180deg);background:var(--bench);color:#2a1f14;border:0;border-radius:0 14px 14px 0;padding:18px 9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;min-width:44px;box-shadow:0 4px 0 #8c745a;position:relative}
+.btab .cnt{display:inline-block;margin-top:8px;background:#2a1f14;color:var(--bench);border-radius:9px;padding:4px 2px;font-size:12px;letter-spacing:0}
+.bpanel{position:absolute;right:52px;top:0;z-index:15;width:330px;max-height:calc(100vh - 120px);overflow:auto;box-shadow:-10px 10px 30px rgba(0,0,0,.5)}
+.bench:not(.open) .bpanel{display:none}
+.mg{display:grid;grid-template-columns:auto auto 1fr;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.mini{width:40px;height:40px;border-radius:5px;background:var(--rc);display:grid;place-items:center;box-shadow:inset 0 0 0 2px rgba(255,255,255,.32);padding:3px}
+.mini{overflow:hidden}
+.mini img{width:100%;height:100%;min-height:0;object-fit:contain;image-rendering:pixelated;display:block}
+.mg small{display:block;color:var(--mute);font-size:12px}
+.lim{display:grid;gap:6px;font-size:14px}
+.lim select{min-height:40px}
+/* Unten: Schritte, Korrekturen, Hilfe */
+.lower{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;padding:0 18px 24px}
+.steps{list-style:none;margin:10px 0 0;padding:0;counter-reset:s;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr))}
+.lower > .card:first-child{grid-column:1/-1}
+.steps li{position:relative;display:grid;grid-template-columns:28px 36px minmax(0,1fr);gap:10px;align-items:center;background:#0f1035;border:1px solid var(--line);border-radius:var(--r2);padding:6px 10px}
+.steps li::before{counter-increment:s;content:counter(s);font-weight:800;color:var(--gold);text-align:right}
+.steps li.plain{grid-template-columns:1fr}
+.steps li.plain::before{display:none}
+.steps li.now{border-color:var(--gold);background:#241f12}
+.steps li.now::after{content:"läuft";position:absolute;right:10px;top:6px;font-size:11px;font-weight:800;color:#241a00;background:var(--gold);border-radius:4px;padding:0 6px}
+.steps li.now{padding-right:58px}
+.steps li.done{opacity:.6;padding-right:30px}
+.steps li.done::after{content:"✓";position:absolute;right:10px;top:6px;font-size:13px;font-weight:800;color:var(--mark)}
+.steps .mini{width:36px;height:36px}
+.steps code{font:700 13px var(--f);color:var(--mark)}
+.fix{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.fix li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,.8fr) auto;gap:8px;align-items:center;background:#0f1035;border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:var(--r2);padding:8px 10px}
+.fix small{display:block;color:var(--mute);font-size:12px}
+select,input[type=number]{min-height:40px;padding:0 8px;border-radius:var(--r1);border:1px solid var(--line);background:#0b0c2a}
+input[type=number]{width:6em}
+/* Einstellungen: nicht-modale Seitenleiste */
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--bg2);border-left:1px solid var(--line);box-shadow:-12px 0 30px rgba(0,0,0,.45);z-index:40;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .2s ease;visibility:hidden}
+.drawer.open{transform:none;visibility:visible}
+.dhead{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dbody{overflow:auto;padding:4px 18px 24px}
+.sec{padding:14px 0;border-bottom:1px solid var(--line)}
+.sec > h3{margin-bottom:8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;margin:8px 0}
+.row small{grid-column:1/-1;color:var(--mute);font-size:12.5px}
+.row output{font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums}
+.row input[type=range]{grid-column:1/-1;width:100%;height:32px;accent-color:var(--gold)}
+.twarn{margin:8px 0 0;padding:8px 10px;border:1px solid var(--warn);border-radius:var(--r2);color:var(--warn);font-size:13.5px;font-weight:700}
+.tsearch{width:100%;min-height:40px;margin-top:6px;padding:0 10px;border-radius:var(--r1);border:1px solid var(--line);background:#0b0c2a}
+/* Items abwaehlen: Kachelraster, Antippen schaltet um (aktiv = Farbe, abgewaehlt = grau + Durchstreich-Zeichen) */
+.xintro{font-size:12.5px;margin:0}
+.xgrp{margin-top:12px}
+.xhead{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap}
+.xhead h4{margin:0;flex:1;font-size:14px;font-weight:700}
+.xcnt{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.xcnt.on{color:var(--warn);font-weight:700}
+.xall{min-height:32px;padding:0 6px;border:0;border-radius:var(--r1);background:none;color:var(--blue);font-size:13px;text-decoration:underline;cursor:pointer}
+.xall:disabled{color:var(--mute);text-decoration:none;cursor:default}
+details.xgrp>summary{list-style:none;cursor:pointer;border-radius:var(--r1)}
+details.xgrp>summary::-webkit-details-marker{display:none}
+details.xgrp>summary h4::before{content:'▸';display:inline-block;width:1em;color:var(--mute);transition:transform .15s}
+details.xgrp[open]>summary h4::before{transform:rotate(90deg)}
+.xgrid{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}
+/* Kachel = Lexikon-Knopf (Bild, Name, Form, Groesse, Art) + Schalter-Leiste unten (einplanen an/aus) */
+.xt{position:relative;display:flex;flex-direction:column;border-radius:var(--r2);border:1px solid rgba(124,240,176,.35);background:var(--bg3);overflow:hidden;transition:border-color .15s,background .15s}
+.xinfo{position:relative;flex:1;width:100%;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px 6px;border:0;background:none;cursor:pointer}
+.xinfo:hover{background:rgba(255,255,255,.05)}
+.xinfo:active{filter:brightness(.92)}
+.xinfo:disabled{cursor:default}
+.xinfo:focus-visible,.xsw:focus-visible{outline-offset:-3px}
+.xt img,.xph{width:48px;height:48px;object-fit:contain;flex:none;image-rendering:pixelated;transition:filter .15s,opacity .15s}
+.xph{display:grid;place-items:center;border-radius:var(--r1);background:var(--bg2);font-size:13px;font-weight:800;color:var(--mute)}
+.xn{max-width:100%;font-size:11.5px;line-height:1.25;text-align:center;hyphens:auto;overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.xmeta{display:flex;align-items:center;justify-content:center;gap:4px;max-width:100%;font-size:10.5px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.xshape .ce{fill:var(--bench)}
+.xkind{padding:0 4px;border-radius:4px;background:#0b0c2a;color:var(--ink)}
+.xchip{position:absolute;top:4px;left:4px;padding:0 4px;border-radius:4px;font-size:10px;font-weight:800;line-height:15px}
+.xchip.prio{background:var(--gold);color:#241a00}
+.xchip.nv{background:var(--blue);color:#0b0c2a}
+.xsw{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:32px;padding:0 4px;border:0;border-top:1px solid var(--line);background:#14163d;font-size:11.5px;font-weight:700;cursor:pointer}
+.xsw:hover{background:#1d2056}
+.xsw:active{filter:brightness(.92)}
+.xsw[aria-pressed=false]{color:var(--hot)}
+.xsw.xfix{cursor:default;color:var(--mute);font-weight:600}
+.xt:hover{border-color:var(--mark)}
+.xt.xoff{background:#0f1035;border:1px dashed var(--line)}
+.xt.xoff:hover{border-color:#5d63a8}
+.xt.xoff img,.xt.xoff .xph{filter:grayscale(1);opacity:.35}
+.xt.xoff .xn{color:var(--mute);text-decoration:line-through}
+.xt.xmode img,.xt.xmode .xph{filter:grayscale(.8);opacity:.55}
+.xt.xmode .xn,.xt.xmode .xsw{color:var(--mute)}
+.xt.xtg,.xt.xtg:hover{border-color:var(--gold)}
+/* Lexikon: Suche, Art-Filter, leerer Treffer */
+.lxbar{display:grid;gap:6px;margin-top:8px}
+.lxfilt,.lxseg{display:flex;flex-wrap:wrap;gap:4px}
+.lxfilt button,.lxseg button{min-height:32px;padding:0 10px;border-radius:var(--r1);border:1px solid var(--line);background:var(--bg3);font-size:12.5px;cursor:pointer}
+.lxfilt button:hover,.lxseg button:hover{border-color:#5d63a8}
+.lxfilt button:active,.lxseg button:active{filter:brightness(.92)}
+.lxfilt button[aria-pressed=true],.lxseg button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#241a00;font-weight:700}
+.lxnone{margin:12px 0 0;font-size:13.5px;color:var(--mute)}
+/* Lexikon-Karte (modaler Dialog) */
+.lexdlg{width:min(680px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:0;border:1px solid #4a50a0;border-radius:var(--r3);background:var(--bg2);color:var(--ink);box-shadow:0 20px 50px rgba(0,0,0,.6)}
+.lexdlg::backdrop{background:rgba(5,6,24,.72)}
+.lxin{padding:16px 18px 20px}
+.lxhead{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:14px;align-items:start}
+.lxpic{width:96px;height:96px;display:grid;place-items:center;border-radius:var(--r2);background:var(--bg3);box-shadow:inset 0 0 0 1px var(--line)}
+.lxpic img{width:84px;height:84px;object-fit:contain;image-rendering:pixelated}
+.lxtitle h2{font-size:21px}
+.lxtitle p{margin:2px 0 0;font-size:13.5px}
+.lxchips{display:flex;flex-wrap:wrap;gap:4px}
+.lxk,.lxt{padding:1px 7px;border-radius:var(--r1);font-size:12px;border:1px solid var(--line)}
+.lxk{background:var(--bg3);border-color:#4a50a0;font-weight:700}
+.lxt{color:var(--mute)}
+.lxh{margin:18px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.lxform{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+.lxbig .ce{fill:var(--bench)}
+.lxbig .mk{fill:rgba(124,240,176,.2);stroke:var(--mark);stroke-width:.06;stroke-dasharray:.14 .1}
+.lxleg{margin:0;display:grid;gap:4px;font-size:12.5px;color:var(--mute)}
+.lg{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px;vertical-align:-1px}
+.lg.ce{background:var(--bench)}
+.lg.mk{background:rgba(124,240,176,.2);border:1px dashed var(--mark)}
+.lxlad{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.lxlad li{display:grid;grid-template-columns:108px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 10px;border-radius:var(--r2);background:#0f1035;border:1px solid var(--line);border-left:4px solid var(--rc)}
+.lxr{font-size:13px;font-weight:700}
+.lxd{font-size:13.5px;white-space:pre-line}
+.lxst{display:block;margin-top:4px;font-size:12.5px;color:var(--mute);white-space:normal}
+.lxst b{color:var(--ink)}
+.lxp{font-size:12px;color:var(--mute);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.lxp abbr{text-decoration:none;cursor:help}
+.lxnote{margin:6px 0 0;font-size:12px}
+.lxflav{margin:16px 0 0;font-size:13.5px;color:var(--mute)}
+@media(max-width:560px){.lxhead{grid-template-columns:64px minmax(0,1fr)}.lxpic{width:64px;height:64px}.lxpic img{width:56px;height:56px}.lxhead .btn{grid-column:1/-1;grid-row:1;justify-self:end}.lxlad li{grid-template-columns:minmax(0,1fr)}.lxp{text-align:left}}
+/* Hover-Karte */
+.tip{position:fixed;z-index:60;max-width:340px;background:#0b0c2a;border:1px solid #4a50a0;border-radius:var(--r2);padding:10px 12px;box-shadow:0 12px 30px rgba(0,0,0,.55);pointer-events:none;font-size:13.5px;display:none}
+.tip.on{display:block}
+.tip .th{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center}
+.tip .th b{font-size:15px}
+.tip .rar{display:inline-block;font-size:11.5px;font-weight:800;padding:0 6px;border-radius:4px;background:var(--rc);color:#14102a}
+.tip p{margin:8px 0 0}
+.tip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:8px 0 0}
+.tip dt{color:var(--mute)}
+.tip dd{margin:0;font-variant-numeric:tabular-nums}
+.tip .lk{margin-top:6px}
+.tip .lk div{font-size:12.5px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* Vorher/Nachher und Builds */
+.cmp{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r3);padding:10px 12px;margin-bottom:12px}
+.cmp .wh small{color:var(--mute)}
+.cfigs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:6px}
+.cfig{background:#0f1035;border:1px solid var(--line);border-radius:var(--r2);padding:6px 10px}
+.cfig > span{display:block;font-size:12px;color:var(--mute)}
+.cfig strong{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.fx{font-weight:800;font-size:13px;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.fx.up{color:var(--mark)}
+.fx.down{color:var(--hot)}
+.chips.cw span b{font-weight:700}
+.cmp.res{border-left:4px solid var(--gold)}
+.cmp.res h2{color:var(--gold)}
+.cmp.res .rmeta{display:block;margin-top:2px;font-size:12.5px;color:var(--mute)}
+.cmp.res .rnote{margin:6px 0 0;font-size:13px}
+.bsave{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.bsave label{display:grid;gap:4px;font-size:13px;color:var(--mute);flex:1 1 200px}
+input[type=text]{min-height:44px;padding:0 10px;border-radius:var(--r1);border:1px solid var(--line);background:#0b0c2a;color:var(--ink);font:inherit}
+a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
+.blist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.blist li{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;background:#0f1035;border:1px solid var(--line);border-radius:var(--r2);padding:6px 10px}
+.blist li.open{border-color:var(--gold)}
+.blist li.plain{grid-template-columns:1fr}
+.blist li small{display:block;color:var(--mute)}
+#bview h3{margin-top:14px}
+.bpair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin-top:10px}
+.bpair figure{margin:0}
+.bpair figcaption{font-weight:700;margin-bottom:6px}
+.bag.bmini{padding:10px;border-radius:14px;max-width:560px}
+.bag.bmini .board{max-height:none}
+#buildsC{grid-column:1/-1}
+.bit{position:absolute;pointer-events:none}
+.bit .tc{position:absolute;background:var(--rc);border:0 solid rgba(255,255,255,.38)}
+.bit img{position:absolute;left:50%;top:50%;image-rendering:pixelated}
+.bit .nm{position:absolute;inset:6%;display:grid;place-items:center;text-align:center;font-weight:700;font-size:11px;color:#14102a;overflow:hidden;line-height:1.1}
+@media(max-width:600px){.blist li{grid-template-columns:minmax(0,1fr) auto}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:1280px){.stage{grid-template-columns:230px minmax(0,1fr) auto}.side{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.side .card + .card{margin-top:0}}
+@media(max-width:900px){.stage{grid-template-columns:1fr}.bench{order:3;flex-direction:row-reverse}.bench .btab{writing-mode:horizontal-tb;transform:none;border-radius:14px;padding:10px 16px}.bpanel{position:static;width:100%;box-shadow:none}.bags.two{grid-template-columns:1fr}.lager{min-height:0}.lgrid{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}.fix li{grid-template-columns:1fr 1fr}}
+[hidden]{display:none!important}
+.ver{margin-left:8px;font-size:11.5px;color:#8f96b3;font-weight:500}
+.game{margin-left:12px;font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:999px;background:#3a2328;color:#f3b1b1;white-space:nowrap}
+.game[data-on="1"]{background:#1f3a2a;color:#9be0a9}
+.game.coop{background:#1c2e3a;color:#bfe0f2}
+.xp{font-size:12.5px;font-weight:700;color:var(--warn)}
+/* F9-Fortschritt (state.run) und „Nur planen“ (state.preview): Leiste oben, Liste unten */
+.runbar{flex:1 1 100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 16px;align-items:center;border:2px solid var(--gold);border-radius:var(--r2);background:#241f12;padding:10px 14px}
+.runbar.plan{border-color:var(--blue);background:#14204a}
+.runbar.bad{border-color:var(--hot)}
+.runbar .prog{grid-column:1/-1;height:10px}
+.runbar .deep{grid-column:1/-1;display:grid;grid-template-columns:minmax(120px,240px) 1fr;gap:10px;align-items:center}
+.runbar .deep .prog{height:5px;grid-column:auto}
+.runbar .deep .prog b{background:var(--blue)}
+.runbar .deep small{color:#cfd8f0}
+.runbar .deep small b{color:var(--gold)}
+.runbar .prog b{background:var(--gold)}
+.runbar.plan .prog b{background:var(--blue)}
+.rnow{margin:0;font-weight:800;font-size:16px;grid-column:2}
+.runbar .phases[hidden] + .rnow{grid-column:1/3}
+.reta{font-weight:800;font-variant-numeric:tabular-nums;color:var(--gold);white-space:nowrap}
+.runbar.plan .reta{color:var(--blue)}
+.rsub{grid-column:1/-1;font-size:13.5px;color:#e8dcb8}
+.runbar.plan .rsub{color:#d6e2ff}
+.rdev{color:var(--hot);font-weight:700}
+.racts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
+.racts:empty{display:none}
+.phases{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}
+.phases li{font-size:12.5px;font-weight:700;padding:3px 10px;border-radius:999px;background:#0b0c2a;color:var(--mute);border:1px solid var(--line)}
+.phases li.on{background:var(--gold);border-color:var(--gold);color:#241a00}
+.phases li.ok{color:var(--mark)}
+.phases li.ok::before{content:"✓ "}
+.steps li.fail{border-color:var(--hot);border-left:4px solid var(--hot);padding-right:30px}
+.steps li.fail::after{content:"✕";position:absolute;right:10px;top:6px;font-size:13px;font-weight:800;color:var(--hot)}
+.steps .det{display:block;color:var(--mute);font-size:12.5px}
+.steps .why{display:block;color:var(--hot);font-size:12.5px;font-weight:700}
+.steps li.hist{border-left:4px solid var(--hot)}
+.phead{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-top:6px}
+.phead p{margin:0;font-size:13.5px}
+.pwrap.on{display:grid;grid-template-columns:minmax(220px,360px) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+.pwrap figure{margin:0}
+.pwrap figcaption{font-weight:700;margin-bottom:6px}
+.pwrap.on .steps{margin-top:0;grid-template-columns:minmax(0,1fr)}
+.steps.plan li{grid-template-columns:28px minmax(0,1fr);padding:0 10px}
+.steps.plan label{display:grid;grid-template-columns:22px 36px minmax(0,1fr);gap:10px;align-items:center;min-height:48px;padding:4px 0;cursor:pointer}
+.steps.plan input{width:20px;height:20px;margin:0;accent-color:var(--gold)}
+.steps.plan li.now{padding-right:104px}
+.steps.plan li.now::after{content:"als Nächstes"}
+.steps.plan li.done{padding-right:10px}
+.steps.plan li.done::after{content:none}
+@media(max-width:800px){.pwrap.on{grid-template-columns:1fr}.runbar{grid-template-columns:minmax(0,1fr) auto}.rnow,.runbar .phases[hidden] + .rnow{grid-column:1}.runbar .phases{grid-column:1/-1}}
+/* Einfache Ansicht: Start ohne Feld, Erststart-Karte, Tipps, Experte, Meine Items */
+.stage.nob{grid-template-columns:minmax(0,1fr);max-width:900px;margin:0 auto}
+.stage.nob .lager,.stage.nob .side,.stage.nob .bench,.stage.nob .tools{display:none}
+.bench.none{display:none}
+.stat.quiet{visibility:hidden}
+.scaleban{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border:1px solid var(--warn);border-radius:var(--r2);background:#2a2114;padding:8px 12px;font-size:14px}
+.scaleban span{flex:1 1 320px}
+.setup{border:2px solid var(--gold);margin-bottom:14px}
+.setup .q{display:grid;gap:6px;justify-items:start;margin-top:14px}
+.setup .q > span{font-weight:700}
+.setup small,.snote{color:var(--mute);font-size:12.5px;margin:6px 0 0}
+.setup .go{margin-top:18px}
+.howto{list-style:none;margin:16px auto 0;padding:0;display:grid;gap:12px;max-width:540px;text-align:left;counter-reset:h}
+.howto li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:center}
+.howto li::before{counter-increment:h;content:counter(h);width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:var(--gold);box-shadow:inset 0 0 0 2px var(--gold)}
+.howto li.ok::before{content:"✓";background:var(--mark);color:#06281a;box-shadow:none}
+.empty .mute{margin:16px 0 0;color:#cdbfb4}
+.tipline,.fixhint{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border:1px solid var(--blue);border-radius:var(--r2);background:#14204a;padding:8px 12px;margin-bottom:12px;font-size:14px}
+.fixhint{border-color:var(--warn);background:#2a2114}
+.tipline p,.fixhint p{margin:0;flex:1 1 260px}
+details.more>summary,details.legd>summary,details.xpert>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:32px;border-radius:var(--r1)}
+details.more>summary::-webkit-details-marker,details.legd>summary::-webkit-details-marker,details.xpert>summary::-webkit-details-marker{display:none}
+details.more>summary::before,details.legd>summary::before,details.xpert>summary::before{content:'▸';color:var(--mute);transition:transform .15s}
+details.more[open]>summary::before,details.legd[open]>summary::before,details.xpert[open]>summary::before{transform:rotate(90deg)}
+details.more>summary{font-weight:700}
+details.legd{flex:1 1 100%;font-size:13px;color:var(--mute)}
+details.xpert>summary{flex-wrap:wrap;padding:4px 0}
+details.xpert>summary h3{margin:0;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);font-size:12.5px}
+.xpert .sec:last-child{border-bottom:0}
+.pfirst{padding:18px 18px 0}
+.ptxt{flex:1 1 320px;display:grid;gap:4px}
+.ptxt .prog b{background:var(--blue)}
+.xsel{width:100%;min-height:34px;border:0;border-top:1px solid var(--line);border-radius:0;background:#14163d;font-size:12px;font-weight:700;padding:0 4px;cursor:pointer}
+.xsel:hover{background:#1d2056}
+.xt.xkeep,.xt.xkeep:hover{border-color:var(--blue)}
+.xt.xkeep .xsel{color:var(--blue)}
+.xt.xtg .xsel{color:var(--gold)}
+.xt.xoff .xsel{color:var(--hot)}
+.xchip.mode{background:#0b0c2a;color:var(--mute);border:1px solid var(--line)}
+.isum{margin:6px 0 0;font-size:13.5px}
+.seg.wrap{flex-wrap:wrap}
+.lxstate{margin-top:16px}
+.lxstate .lxh{margin-top:0}
+
+/* ---------- Spielansicht (ab 1000x600): alles auf einen Blick, kein Seiten-Scrollen ----------
+   Wie im Spiel: links Lager, Mitte Rucksack, rechts Werkbank. Kopf: links Steuerung, Mitte Status mit
+   Ladebalken, rechts Bewertung vorher/nachher. Lange Listen scrollen in ihrer Spalte, nie die Seite. */
+@media(min-width:1000px) and (min-height:600px){
+  html,body{height:100%;overflow:hidden}
+  body{display:flex;flex-direction:column;font-size:14px}
+  .bar{position:static;display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+    grid-template-areas:"acts acts cmp" "brand stat cmp" "ban ban ban" "run run run";gap:6px 16px;padding:8px 12px}
+  .bar .acts{grid-area:acts;align-self:center;flex-wrap:nowrap;gap:6px}
+  .bar .seg button,.btn{white-space:nowrap}
+  .bar .brand{grid-area:brand;align-self:center;font-size:12.5px;gap:8px;white-space:nowrap}
+  .bar .brand img{width:22px;height:22px}
+  .bar .stat{grid-area:stat;align-self:center;gap:3px}
+  .bar .stat p{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar .stat small{font-size:12px}
+  .bar .scaleban{grid-area:ban;margin-top:6px}
+  .bar .runbar{grid-area:run;margin-top:6px;padding:6px 12px}
+  .btn{min-height:36px;padding:0 10px;font-size:13.5px}
+  .btn kbd{font-size:11px}
+  .bar .seg button{min-height:30px;padding:0 9px;font-size:13px}
+  .bar .cmp{grid-area:cmp;align-self:center;margin:0;padding:6px 10px}
+  .bar .cmp .wh h2{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+  .bar .cmp .wh small{font-size:11px}
+  .bar .cfigs{grid-template-columns:repeat(2,auto);gap:3px 4px;margin-top:3px}
+  .bar .cfig{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:2px 8px}
+  .bar .cfig > span{font-size:11px}
+  .bar .cfig strong{font-size:13.5px;white-space:nowrap}
+  .bar .cfig small,.bar .cmp .cw,.bar .fx:not(.up):not(.down){display:none}
+  .bar .fx{font-size:11px}
+  .stage{flex:1;min-height:0;grid-template-columns:clamp(200px,14vw,270px) minmax(0,1fr) clamp(300px,20vw,380px);gap:12px;padding:10px 12px;align-items:stretch}
+  .stage.nob{grid-template-columns:minmax(0,1fr)}
+  .lager{min-height:0;padding:54px 8px 8px}
+  .lager .plaque{font-size:13px;padding:5px 12px}
+  #lagerBody{flex:1;min-height:0;overflow:auto;margin:0 0 8px;padding-right:2px}
+  .lgrid{gap:6px}
+  .ltile .acts2 button{min-height:20px;font-size:10.5px}
+  .foot{font-size:12px;padding:5px 8px}
+  .mid{display:flex;flex-direction:column;min-height:0}
+  .mid > *{flex:none}
+  .tipline,.fixhint{padding:5px 10px;margin-bottom:8px;font-size:13px}
+  .tools{margin-bottom:8px;gap:8px 14px;flex-wrap:nowrap}
+  .tools > *,.bar .seg,.bar .acts > *{flex:none}
+  .tools .legd{flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+  .tools .legd[open]{white-space:normal}
+  .tools .seg button{min-height:30px;font-size:13px}
+  .chk{min-height:30px;font-size:13.5px}
+  .live{padding:6px 10px;margin-bottom:8px}
+  .cmp.res{margin-bottom:8px;padding:0}
+  .cmp.res summary{cursor:pointer;padding:7px 12px;font-size:13.5px;list-style-position:inside}
+  .cmp.res .rmeta{display:inline;margin-left:6px}
+  .cmp.res details > :not(summary){margin-left:12px;margin-right:12px}
+  .cmp.res details[open]{padding-bottom:8px}
+  .bags{flex:1;min-height:0;container-type:size;gap:12px}
+  .bagw{height:100%;display:flex;flex-direction:column;align-items:center}
+  .bag{--p:14px;padding:var(--p);border-radius:16px;width:min(100%,calc((100cqh - 2 * var(--p)) * var(--c) / var(--r) + 2 * var(--p)))}
+  .bags.two .bag{width:min(100%,calc((100cqh - 2 * var(--p) - 24px) * var(--c) / var(--r) + 2 * var(--p)))}
+  .board{max-height:none}
+  .info{min-height:0;margin:6px 2px 0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .warns{margin-top:6px;font-size:13px}
+  .side{grid-column:auto;display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto;padding-right:2px}
+  .side > *{flex:none}
+  .side .card,.side .card + .card{margin:0;padding:10px 12px}
+  .side h2{font-size:15px}
+  .side .bpanel{position:static;width:auto;max-height:none;box-shadow:none;display:block;border-top:6px solid var(--bench)}
+  #benchH{color:var(--bench);text-transform:uppercase;letter-spacing:.08em;font-size:14px}
+  .side .mg{padding:6px 0}
+  .side .mini{width:34px;height:34px}
+  #stepsC .steps{grid-template-columns:1fr;gap:4px;margin-top:6px}
+  #stepsC .steps li{grid-template-columns:20px 30px minmax(0,1fr);gap:6px;padding:4px 8px;font-size:13px;line-height:1.3}
+  .sfoot{flex:none;margin:0;padding:3px 12px 5px;font-size:11px;line-height:1.35}
+  .sfoot p{display:inline}
+  .sfoot .legal{font-size:11px;margin:0}
+  .sfoot .legal::before{content:" · "}
+}
+@media(min-width:1000px) and (max-width:1249px) and (min-height:600px){   /* schmal: Bewertung unter die Steuerung */
+  .bar{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"acts acts" "brand stat" "cmp cmp" "ban ban" "run run"}
+  .bar .cfigs{grid-template-columns:repeat(4,auto)}
+  .bar .cmp .wh{display:none}
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><img src="/icons/Backpack_4Slot_2x2.png" alt="">Rucksack-Rechner<span class="ver" id="ver"></span>
+    <span class="game" id="game" role="status" title="Nur wenn das Spiel läuft, gehen F8 und F9">Spiel …</span>
+    <span class="game coop" id="coopBadge" role="status" hidden></span></div>
+  <div class="stat" id="stat" aria-live="polite">
+    <p id="status">Verbinde mit dem Rechner …</p>
+    <div class="prog idle" id="prog" role="progressbar" aria-label="Fortschritt der Rechnung" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b></b></div>
+    <small id="progT"></small>
+  </div>
+  <div class="acts">
+    <div class="seg" role="group" aria-label="Was F9 im Spiel tut" id="f9Mode">
+      <button type="button" data-m="auto" aria-pressed="true" title="F9 baut selbst um: Der Rechner übernimmt die Maus, Stopp mit F10">Automatisch umbauen</button>
+      <button type="button" data-m="plan" aria-pressed="false" title="F9 zeigt nur Endbild und Schrittliste. Du baust selbst, die Maus bleibt bei dir.">Nur Anleitung</button>
+    </div>
+    <button type="button" class="btn" id="scan" title="Rucksack und Lager im Spiel lesen und den besten Aufbau rechnen (wie F8 im Spiel)">Scannen <kbd>F8</kbd></button>
+    <button type="button" class="btn pri" id="build" title="Umbauen (wie F9 im Spiel). Maus währenddessen nicht bewegen.">Umbauen <kbd>F9</kbd></button>
+    <button type="button" class="btn" id="stop" title="Laufendes Scannen oder Umbauen sofort anhalten (wie F10)">Stopp <kbd>F10</kbd></button>
+    <button type="button" class="btn" id="openSet" aria-expanded="false" aria-controls="drawer">Einstellungen</button>
+  </div>
+  <div class="cmp" id="cmp" hidden></div>
+  <div class="scaleban" id="scaleBan" role="status" hidden></div>
+  <section class="runbar" id="runbar" aria-label="Fortschritt F9" hidden>
+    <ol class="phases" id="runPh" aria-label="Ablauf"></ol>
+    <p class="rnow" id="runNow" role="status" aria-live="polite"></p>
+    <span class="reta" id="runEta"></span>
+    <div class="prog" id="runP" role="progressbar" aria-label="Erledigte Schritte" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b></b></div>
+    <small class="rsub" id="runSub"></small>
+    <div class="deep" id="deepRow" hidden><div class="prog" id="deepP" role="progressbar" aria-label="Suche nach besserer Anordnung" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b></b></div><small id="deepT" aria-live="polite"></small></div>
+    <div class="racts" id="runActs"></div>
+  </section>
+</header>
+
+<div class="pfirst" id="pfirst" hidden></div>
+<main class="stage nob" id="stage">
+  <aside class="lager" id="lager" aria-labelledby="lagerH">
+    <div class="plaque" id="lagerH">Lager</div>
+    <div class="lscan" aria-hidden="true"></div>
+    <div id="lagerBody"></div>
+    <div class="foot" id="lagerFoot">Lagerverwaltung</div>
+  </aside>
+
+  <section class="mid" aria-label="Rucksack">
+    <section class="card setup" id="setup" aria-labelledby="setupH" hidden></section>
+    <div class="tipline" id="tipline" role="status" hidden></div>
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Anordnung" id="viewSeg">
+        <button type="button" data-v="jetzt">Jetzt</button>
+        <button type="button" data-v="optimal">Plan</button>
+        <button type="button" data-v="beide">Beide</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="all" checked> Alle Verbindungen</label>
+      <details class="legd"><summary>Was bedeuten Linien und Zeichen?</summary>
+        <div class="legend">
+          <span><i style="background:var(--gold)"></i>Verstärker auf Hauptwaffe</span>
+          <span><i style="background:var(--blue)"></i>auf andere Waffe</span>
+          <span><i style="background:#c792ea"></i>Hantel (−1 Hand)</span>
+          <span><i style="background:var(--mark)"></i>Wurf-Items &amp; Auslöser</span>
+          <span><i style="background:#ff8fd0"></i>Socken → Schuhe</span>
+          <span>„?“ unsicher erkannt · „L“ aus dem Lager · „✕“ kaputt</span>
+        </div>
+      </details>
+    </div>
+    <section class="cmp res" id="bres" aria-label="Letzter F9-Lauf" hidden></section>
+    <div class="live" id="live" role="status" aria-live="polite">
+      <p id="liveT"></p><small id="liveS"></small>
+      <div class="prog" id="liveP"><b></b></div>
+    </div>
+    <div class="fixhint" id="fixHint" role="status" hidden></div>
+    <div class="bags" id="bags"></div>
+    <p class="info" id="info"></p>
+    <ul class="warns" id="warns"></ul>
+  </section>
+
+  <aside class="side" id="side" aria-label="Werkbank und Werte">
+    <div class="bpanel card" id="benchP" aria-labelledby="benchH"></div>
+    <div class="card" id="stepsC" hidden><h2 id="stepsH">Umbau-Schritte</h2>
+      <div class="phead" id="planHead" hidden></div>
+      <div class="pwrap" id="planWrap"><figure id="planEnd" hidden></figure><ol class="steps" id="steps"></ol></div>
+    </div>
+    <div class="card" id="fixC" hidden><h2>Erkennung prüfen</h2><p class="mute" id="fixNote"></p><ul class="fix" id="fix"></ul></div>
+    <div class="card" id="weap"></div>
+    <details class="card more" id="scoreD"><summary>Mehr Werte und Verlauf</summary><div id="score"></div></details>
+    <details class="card more" id="buildsC" hidden><summary><h2 id="buildsH">Gespeicherte Aufbauten</h2></summary>
+      <p class="mute" style="margin:4px 0 10px">Speichere gute Anordnungen mit Vorher/Nachher-Werten und teile sie als HTML-Datei.</p>
+      <form class="bsave" id="bsave">
+        <label>Name <input type="text" id="bName" maxlength="80" autocomplete="off" placeholder="z. B. MP mit Raketen"></label>
+        <div class="seg" role="group" aria-label="Was speichern" id="bWhich"><button type="button" data-w="optimal" aria-pressed="true">Plan</button><button type="button" data-w="jetzt" aria-pressed="false">Jetzt</button></div>
+        <button type="submit" class="btn" id="bSaveBtn" disabled>Aufbau speichern</button>
+      </form>
+      <p class="mute" id="bNote" role="status" aria-live="polite"></p>
+      <ul class="blist" id="blist"></ul>
+      <div id="bview"></div>
+    </details>
+  </aside>
+
+  <aside class="bench none" id="bench" hidden>
+    <button type="button" class="btab" id="btab" aria-expanded="false" aria-controls="benchP">Werkbank <span class="cnt" id="bcnt"></span></button>
+  </aside>
+</main>
+<footer class="sfoot">
+  <p>Rucksack-Rechner · Musketier Software · musketier.net · inoffizielles Werkzeug für Deadly Days: Roadtrip<span id="footV"></span></p>
+  <p class="legal">Deadly Days: Roadtrip © Pixelsplit Games GmbH (Publisher Sidekick Publishing). Spielnamen, Item-Symbole und Werte gehören ihren Rechteinhabern. Inoffiziell, keine Verbindung zu Pixelsplit oder Sidekick Publishing.</p>
+</footer>
+
+<div class="drawer" id="drawer" role="dialog" aria-modal="false" aria-labelledby="setH">
+  <div class="dhead"><h2 id="setH">Einstellungen</h2><button type="button" class="btn small" id="closeSet">Fertig</button></div>
+  <div class="dbody" id="setBody"></div>
+</div>
+<dialog class="lexdlg" id="lexDlg" aria-labelledby="lexH"></dialog>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+{
+'use strict';
+const ORDER = ['Common', 'Uncommon', 'Rare', 'Epic', 'Super', 'Legendary', 'Mythic', 'Ultimate'];
+// Kachelfarben wie im Spiel (am Spielbild gemessen; Super 187,85,85)
+const RC = {Common:'#aeaeae', Uncommon:'#83c792', Rare:'#67a4c0', Epic:'#c075c0', Super:'#bb5555', Legendary:'#d9b44a',
+  Mythic:'#e08a3c', Ultimate:'#e070c8', Character:'#a07850', Special:'#a07850'};
+const RN = {Common:'Gewöhnlich', Uncommon:'Ungewöhnlich', Rare:'Selten', Epic:'Episch', Super:'Super', Legendary:'Legendär',
+  Mythic:'Mythisch', Ultimate:'Ultimativ', Character:'Charakter', Special:'Spezial'};
+const SET_TXT = {
+  w_thrown: ['Gewicht Wurf-Items', 'Wie stark Wurf-Items (Granaten, Flaschen …) gegenüber Waffen zählen. 1 = gleich viel.'],
+  w_speed: ['Gewicht Tempo', 'Wie stark Laufgeschwindigkeit (Schuhe, Socken) in die Bewertung eingeht.'],
+  explosion_targets: ['Raketen-Treffer', 'Wie viele Gegner eine Explosion im Schnitt trifft. Höher = Explosionen wertvoller.'],
+  range_exp: ['Reichweiten-Wirkung', 'Wie stark mehr Reichweite den Schaden hebt (0 = Reichweite egal).'],
+  w_util: ['Bonus Überleben/Nutzen', 'Je Schuh-, Essens-, Helm-, Magnet- oder Gürtel-Item im Rucksack (0,03 = +3 %). 0 = Regel aus.'],
+  w_armor: ['Wichtigkeit Panzerung', 'Wie stark Schutz zählt: Panzerung (Körperpanzer 2/4/6, Schwere Stiefel 1/2/4) plus Schild-Reparaturen. Wertung (1 + Schutz) hoch diesem Wert. Beachte: jede Panzerung kostet im Spiel 3 % Tempo. 0 = aus.'],
+  regen_window: ['Wichtigkeit Schild-Regeneration', 'Wie viele Kampfminuten die Reparaturen des Schildgenerators zählen (Epic alle 10 s, Super alle 5 s; nur mit markierten Panzer-Items, Grenze = Anzahl × 1 bzw. × 2). 0 = Regeneration egal.'],
+  w_heal: ['Wichtigkeit Heilung', 'Je Heil-Item (Erste-Hilfe-Kit, Verband, Blutbeutel) im Rucksack (0,05 = +5 %). 0 = aus.'],
+  w_lifesteal: ['Spritze/Lebensraub auf stärkste Waffe', 'Markiert die Spritze deine stärkste ausgerüstete Waffe, zählt der Plan (1 + Wert) mehr (0,5 = +50 %); auf einer schwächeren Waffe oder einem Wurf-Item nur ein Fünftel davon. Das −50 % MAX. LEBEN der Spritze wird nicht abgezogen. 0 = aus.']};
+const OPS = {sell: 'Verkaufen', to_lager: 'Ins Lager legen', expansion: 'Erweiterung anlegen', place: 'Setzen',
+  move_bag: 'Verschieben', merge: 'Aufwerten'};
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const cn = p => LETTERS[p[0]] + (p[1] + 1);
+const pc = s => { const m = /^([A-Z])(\d+)$/.exec(s); return m ? [LETTERS.indexOf(m[1]), +m[2] - 1] : null; };
+const fmt = n => n >= 10000 ? (n / 1000).toFixed(0) + 'k' : n >= 1000 ? (n / 1000).toFixed(1).replace('.', ',') + 'k' : String(Math.round(n || 0));
+const num = (v, d) => Number(v).toLocaleString('de-DE', {maximumFractionDigits: d});
+const rn = r => RN[r] || r || '';
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* Speicher gesperrt: gilt nur bis zum Neuladen */ } }
+};
+const badIcon = new Set();
+let S = null, CAT = [], lastRev = -1, hover = null, busyPost = false, chart = {pts: [], key: ''};
+let view = store.get('dd-live-view', 'optimal');
+let keepOnce = new Set(); try { keepOnce = new Set(JSON.parse(store.get('dd-keep', '[]'))); } catch (e) { keepOnce = new Set(); }
+const skey = s => s.id + '@' + Math.round(s.y || 0);
+const nextR = r => ORDER[ORDER.indexOf(r) + 1];
+const catOf = id => CAT.find(c => c.id === id) || {};
+const nameOf = id => catOf(id).n || id;
+const icon = (id, alt) => badIcon.has(id) ? '' : `<img alt="${esc(alt || '')}" data-id="${esc(id)}" src="/icons/${encodeURIComponent(id)}.png">`;
+const miniTile = (id, r, n) => `<span class="mini" style="--rc:${RC[r] || '#888'}">${icon(id, n) || `<span class="sr">${esc(n)}</span>`}</span>`;
+
+/* ---------- Ansichten ---------- */
+function views() {
+  if (!S || !S.views) return [];
+  const J = S.views.jetzt, O = S.views.optimal;
+  if (view === 'beide') return O ? [['Jetzt', J], ['Plan', O]] : [['Jetzt', J]];
+  return [[view === 'optimal' && O ? 'Plan' : 'Jetzt', view === 'optimal' && O ? O : J]];
+}
+const mainView = () => { const v = views(); return v.length ? v[v.length - 1][1] : null; };
+function bbox(c) { const xs = c.map(p => p[0]), ys = c.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
+const pct = (v, n) => (v / n * 100).toFixed(3) + '%';
+function crop(G, list) {
+  const cs = G.cells.concat(...list.map(([, V]) => V.items.flatMap(i => i.c).concat((V.exp_placed || []).flatMap(e => e.c))));
+  if (!cs.length) return {...G, ox: 0, oy: 0};
+  const [x0, y0, x1, y1] = bbox(cs);
+  return {cells: G.cells, ox: x0, oy: y0, cols: x1 - x0 + 1, rows: y1 - y0 + 1};
+}
+
+/* ---------- Rucksack ---------- */
+function cellLayer(G, V) {
+  const all = G.cells.concat((V.exp_placed || []).flatMap(e => e.c));
+  const xs = new Set((V.exp_placed || []).flatMap(e => e.c.map(c => c.join())));
+  const box = ([x, y], d, cls) => `<div class="${cls}" style="left:${pct(x - G.ox - d, G.cols)};top:${pct(y - G.oy - d, G.rows)};width:${pct(1 + 2 * d, G.cols)};height:${pct(1 + 2 * d, G.rows)}"></div>`;
+  return all.map(c => box(c, .14, 'rim')).join('') + all.map(c => box(c, -.02, 'cell' + (xs.has(c.join()) ? ' xcell' : ''))).join('');
+}
+
+function tileCells(it, x0, y0, w, h) {
+  const own = new Set(it.c.map(c => c.join())), g = .06, bw = '2px';
+  return it.c.map(([x, y]) => {
+    const L = own.has([x - 1, y].join()), R = own.has([x + 1, y].join()), T = own.has([x, y - 1].join()), B = own.has([x, y + 1].join());
+    const l = x - x0 + (L ? 0 : g), t = y - y0 + (T ? 0 : g), r = x - x0 + 1 - (R ? 0 : g), b = y - y0 + 1 - (B ? 0 : g);
+    const rad = [!L && !T, !R && !T, !R && !B, !L && !B].map(f => f ? '5px' : '0').join(' ');
+    return `<i class="tc" style="left:${pct(l, w)};top:${pct(t, h)};width:${pct(r - l, w)};height:${pct(b - t, h)};border-radius:${rad};` +
+      `border-left-width:${L ? 0 : bw};border-right-width:${R ? 0 : bw};border-top-width:${T ? 0 : bw};border-bottom-width:${B ? 0 : bw}"></i>`;
+  }).join('');
+}
+
+function itemHtml(it, V, G, ctx) {
+  const [x0, y0, x1, y1] = bbox(it.c), w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const odd = it.rr % 2 === 1, iw = odd ? h / w * 100 : 100, ih = odd ? w / h * 100 : 100;
+  const isSrc = hover !== null && V.links.some(l => l[0] === it.k && l[1] === hover);
+  const isDst = hover !== null && V.links.some(l => l[0] === hover && l[1] === it.k);
+  const rel = hover === null || hover === it.k || isSrc || isDst;
+  const cls = ['it', it.k === ctx.mainK && hover === null ? 'main-w' : '', hover === it.k ? 'cur' : isSrc ? 'src' : isDst ? 'dst' : '',
+    it.unknown ? 'unknown' : it.unsure ? 'unsure' : '', rel ? '' : 'dim', ctx.act.has(it.k) ? 'act' : ''].filter(Boolean).join(' ');
+  const pic = badIcon.has(it.id) || it.unknown ? `<span class="nm">${esc(it.n)}</span>`
+    : `<img alt="" data-id="${esc(it.id)}" src="/icons/${encodeURIComponent(it.id)}.png" style="width:${iw}%;height:${ih}%;transform:translate(-50%,-50%) rotate(${it.rr * 90}deg)">`;
+  const label = `${it.n}, ${rn(it.r)}${it.from_stash ? ', aus dem Lager' : ''}${it.new ? ', kaputt' : ''}${it.unsure ? ', unsicher erkannt' : ''}`;
+  const badges = (it.unsure || it.unknown ? '<span class="bd q" aria-hidden="true">?</span>' : '') +
+    (it.from_stash ? '<span class="bd lg" aria-hidden="true">L</span>' : '') + (it.new ? '<span class="bd br" aria-hidden="true">✕</span>' : '');
+  return `<div class="${cls}" tabindex="0" data-k="${it.k}" aria-label="${esc(label)}" style="--rc:${RC[it.r] || '#888'};left:${pct(x0 - G.ox, G.cols)};top:${pct(y0 - G.oy, G.rows)};width:${pct(w, G.cols)};height:${pct(h, G.rows)}">` +
+    tileCells(it, x0, y0, w, h) + pic + badges + '</div>';
+}
+
+function overlay(V, G, ctx) {
+  const wk = new Set(V.weapons.map(w => w.k)), showAll = $('all').checked;
+  const by = new Map(V.items.map(i => [i.k, i]));
+  const ctr = k => { const it = by.get(k); if (!it) return null; const n = it.c.length; return [it.c.reduce((a, p) => a + p[0], 0) / n + .5, it.c.reduce((a, p) => a + p[1], 0) / n + .5]; };
+  const rect = ([x, y], fill, stroke, cls) => x < G.ox || y < G.oy || x >= G.ox + G.cols || y >= G.oy + G.rows ? '' :
+    `<rect class="${cls || ''}" x="${x + .08}" y="${y + .08}" width=".84" height=".84" rx=".1" fill="${fill}" stroke="${stroke}" stroke-width=".07" stroke-dasharray=".16 .1"/>`;
+  let svg = coopSvg(V, G);
+  const cur = hover === null ? null : by.get(hover);
+  if (cur) svg += cur.m.map(c => rect(c, 'rgba(124,240,176,.22)', '#7cf0b0')).join('');
+  svg += (ctx.frm || []).map(c => rect(c, 'rgba(255,143,64,.22)', '#ff8f40', 'frm')).join('');
+  svg += ctx.cells.map(c => rect(c, 'rgba(255,255,255,.18)', '#fff', 'tgt')).join('');
+  for (const [a, t, what] of V.links) {
+    const isW = wk.has(t);
+    if (!isW && !showAll && hover === null) continue;
+    if (hover !== null && a !== hover && t !== hover) continue;
+    const A = ctr(a), T = ctr(t); if (!A || !T) continue;
+    const col = what === '-1 Hand' ? '#c792ea' : /Schuh|Sprint/.test(what) ? '#ff8fd0' : !isW ? '#7cf0b0' : t === ctx.mainK ? '#ffc83d' : '#7fb2ff';
+    svg += `<line x1="${A[0]}" y1="${A[1]}" x2="${T[0]}" y2="${T[1]}" stroke="${col}" stroke-width="${hover === null ? .08 : .1}" stroke-linecap="round" opacity="${hover === null ? .8 : .95}"/><circle cx="${T[0]}" cy="${T[1]}" r=".12" fill="${col}"/>`;
+  }
+  return `<svg class="ov" viewBox="${G.ox} ${G.oy} ${G.cols} ${G.rows}" preserveAspectRatio="none" aria-hidden="true">${svg}</svg>`;
+}
+
+// Koop: Spieler 1 links (blau), Spieler 2 rechts (gruen) wie im Spiel; Beschriftung P1/P2, damit nicht nur die Farbe traegt
+const COOP_COL = ['83,147,181', '85,187,102'];
+function coopSvg(V, G) {
+  const c = V.coop; if (!c) return '';
+  const sx = c.split_col, x1 = G.ox + G.cols, y1 = G.oy + G.rows;
+  if (sx <= G.ox || sx >= x1) return '';
+  const half = (x, w, i) => `<rect x="${x}" y="${G.oy}" width="${w}" height="${G.rows}" fill="rgba(${COOP_COL[i]},.10)" stroke="rgb(${COOP_COL[i]})" stroke-width=".05"/>` +
+    `<text x="${x + .15}" y="${G.oy + .45}" font-size=".38" font-weight="700" fill="rgb(${COOP_COL[i]})">P${i + 1}</text>`;
+  return half(G.ox, sx - G.ox, 0) + half(sx, x1 - sx, 1) +
+    `<line x1="${sx}" y1="${G.oy}" x2="${sx}" y2="${y1}" stroke="#fff" stroke-width=".09" stroke-dasharray=".3 .15" opacity=".85"/>`;
+}
+
+function howtoHtml() {          // Leerzustand: Erstbenutzer-Fuehrung in drei Schritten, Haken live
+  const g = (S && S.game) || {}, plan = !!(S && S.plan_only);
+  const li = (ok, html) => `<li${ok ? ' class="ok"' : ''}><span>${html}${ok ? '<span class="sr"> – erledigt</span>' : ''}</span></li>`;
+  return '<div class="bag"><div class="empty"><b>So geht es los</b><ol class="howto">' +
+    li(!!g.running, '<b>Deadly Days starten</b> und eine Runde beginnen.') +
+    li(!!(S && S.views), 'Im Spiel das <b>Inventar öffnen</b> und <kbd>F8</kbd> drücken: Der Rechner liest Rucksack und Lager.') +
+    li(false, `<kbd>F9</kbd> drücken: ${plan ? 'Du bekommst eine <b>Anleitung</b> und baust selbst um.' : 'Der Rechner <b>baut automatisch um</b>. Maus nicht bewegen, Stopp mit <kbd>F10</kbd>.'}`) +
+    '</ol><p class="mute">„Bestätigen“ im Spiel drückst du am Ende immer selbst.</p></div></div>';
+}
+
+function drawBags() {
+  const list = views(), G = S && S.grid && crop(S.grid, list);
+  document.querySelectorAll('#viewSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === view)));
+  $('bags').classList.toggle('two', list.length === 2);
+  if (!G || !list.length) return void setH('bags', howtoHtml());
+  htmlCache.bags = null;
+  const L = liveAction();
+  $('bags').innerHTML = list.map(([title, V]) => {
+    const mainK = V.weapons.length ? V.weapons[0].k : -1;
+    const ctx = {mainK, act: new Set(L ? L.keys(V) : []), cells: L ? L.cells : [], frm: L ? L.frm : []};
+    const h = cellLayer(G, V) + V.items.map(it => itemHtml(it, V, G, ctx)).join('') + overlay(V, G, ctx);
+    return `<div class="bagw">${list.length === 2 ? `<h3>${esc(title)}</h3>` : ''}<div class="bag" style="--c:${G.cols};--r:${G.rows}"><div class="board" data-view="${esc(title)}" style="aspect-ratio:${G.cols}/${G.rows}">${h}</div></div></div>`;
+  }).join('');
+}
+
+/* ---------- Live: Scan und F9 ---------- */
+const buildInfo = () => S && S.build && typeof S.build === 'object' && 'active' in S.build ? S.build : null;
+const cellList = l => (Array.isArray(l) ? l : []).map(pc).filter(Boolean);
+
+function liveAction() {          // F9: strukturiert aus state.build; Textparsen nur, wenn der Server es nicht liefert
+  if (!S) return null;
+  const B = buildInfo();
+  return B ? buildAction(B) : textAction();
+}
+
+function buildAction(B) {
+  if (!B.active) return null;
+  const acts = Array.isArray(B.acts) ? B.acts : [], idx = B.i == null ? null : B.i, cur = idx == null ? null : acts[idx] || null;
+  const frm = cur ? cellList(cur.frm) : [], to = cur ? cellList(cur.to) : [];
+  const near = new Set(frm.concat(to).map(c => c.join()));
+  return {i: idx == null ? 0 : idx + 1, n: B.n || acts.length, idx, attempt: B.attempt, acts, op: cur && cur.op,
+    name: cur ? cur.name || nameOf(cur.id) : '', id: cur && cur.id, cells: to, frm,
+    keys: V => cur ? V.items.filter(it => it.id === cur.id && it.c.some(c => near.has(c.join()))).map(it => it.k) : []};
+}
+
+function textAction() {
+  const sw = String(S.sweep || ''), st = String(S.status || '');
+  const m = /Aktion (\d+)\/(\d+)\s*[–-]\s*(\w+)\s+(.+?)\s*$/.exec(sw);
+  if (!m) return null;
+  const name = m[4], tm = /->\s*((?:[A-Z]\d+\s*)+)/.exec(st);
+  const to = tm && st.includes(name) ? tm[1].trim().split(/\s+/) : [];
+  return {i: +m[1], n: +m[2], idx: +m[1] - 1, acts: null, op: m[3], name, cells: cellList(to), frm: [],
+    keys: V => V.items.filter(it => it.n === name).map(it => it.k)};
+}
+
+function scanning() {          // F8-Durchlauf: Server-Texte "läuft …" / "Lager erfassen …" / "Lager: Schritt 3 …"
+  if (!S) return false;
+  const sw = String(S.sweep || '').replace(/^\d\d:\d\d:\d\d\s*/, ''), st = String(S.status || '');
+  return /^läuft|Lager erfassen/.test(sw) || /^Lager:.*…$/.test(st) && !/^(Fertig|Abgebrochen|Fehler|Gestoppt)/.test(sw);
+}
+
+function drawLive() {
+  const L = liveAction(), sc = scanning();
+  $('lager').classList.toggle('scanning', sc);
+  const R = runOf();
+  if (R && R.active) { $('live').classList.remove('on'); return; }     // F9: die Leiste oben zeigt alles
+  const on =!!(L || sc || /^.{0,9}F9/.test(String(S.sweep || '')) && /Anlauf|Plan rechnen/.test(S.sweep));
+  $('live').classList.toggle('on', on);
+  if (!on) return;
+  const sw = String(S.sweep || '').replace(/^\d\d:\d\d:\d\d\s*/, '');
+  const run = L && L.attempt > 1 ? ` (Anlauf ${L.attempt})` : '', between = /Plan rechnen|Lager erfassen|plane neu/.test(sw);
+  $('liveT').textContent = !L || between ? (sc ? 'Lager wird erfasst …' : sw) : L.op ? `Umbau läuft${run} · Schritt ${L.i}/${L.n}: ${OPS[L.op] || L.op} – ${L.name}`
+    : `Umbau startet${run} · ${L.n} Schritte geplant`;
+  const where = L ? (L.frm.length ? 'Von ' + L.frm.map(cn).join(' ') + ' · ' : '') + (L.cells.length ? 'Nach ' + L.cells.map(cn).join(' ') + ' · ' : '') : '';
+  $('liveS').textContent = where + (S.status || '') + ' · Maus nicht bewegen, Stopp mit F10.';
+  const b = $('liveP').firstElementChild;
+  b.style.width = L ? (L.i / L.n * 100) + '%' : '0';
+  $('liveP').hidden = !L;
+}
+
+/* ---------- Lager ---------- */
+function lagerPlan(V) {
+  const never = new Set(S.never_sell || []), cap = S.lager_cap == null ? 5 : S.lager_cap;
+  const rank = s => ORDER.indexOf(s.r);
+  const target = new Set(S.targets || []);          // Zielwaffen zuerst, dann Sperrliste und fest behalten
+  const forced = V.stash.filter(s => target.has(s.id)).concat(V.stash.filter(s => !target.has(s.id) && (never.has(s.id) || keepOnce.has(skey(s)))));
+  const free = V.stash.filter(s => !forced.includes(s)).sort((a, b) => rank(b) - rank(a));
+  const room = Math.max(0, cap - forced.length);
+  return {take: V.items.filter(i => i.from_stash), forced, keep: free.slice(0, room), sell: free.slice(room), cap,
+    over: Math.max(0, forced.length - cap), never, target};
+}
+
+function shapeHtml(id) {          // Lager-Kachel in echter Form (catalog.shape, Grundlage ohne Drehung)
+  const c = catOf(id).shape;
+  if (!Array.isArray(c) || !c.length) return '';
+  const [x0, y0, x1, y1] = bbox(c), w = x1 - x0 + 1, h = y1 - y0 + 1, m = Math.max(w, h);
+  return `<span class="shp" style="width:${pct(w, m)};height:${pct(h, m)}">${tileCells({c}, x0, y0, w, h)}</span>`;
+}
+
+function ltile(s, tag, acts) {
+  const nm = `<span class="nm">${esc(s.n)}</span>`;
+  const btns = acts.map(([a, label, title]) => `<button type="button" data-act="${a}" data-id="${esc(s.id)}" data-key="${esc(skey(s))}" title="${esc(title)}">${label}</button>`).join('');
+  const shp = shapeHtml(s.id), pic = badIcon.has(s.id) ? nm : icon(s.id, '');
+  return `<div class="ltile${shp ? ' shaped' : ''}" tabindex="0" data-sid="${esc(s.id)}" data-skey="${esc(skey(s))}" style="--rc:${RC[s.r] || '#888'}" aria-label="${esc(s.n + ', ' + rn(s.r) + (tag ? ', ' + tag[1] : ''))}">` +
+    (shp ? shp.replace('</span>', pic + '</span>') : pic) + (tag ? `<span class="tag ${tag[0]}">${esc(tag[1])}</span>` : '') +
+    (btns ? `<span class="acts2">${btns}</span>` : '') + '</div>';
+}
+
+function lagerGroups(V, isPlan) {
+  if (!isPlan) return [['Im Lager', V.stash.map(s => ltile(s, s.new ? ['sell', 'kaputt'] : null, []))]];
+  const P = lagerPlan(V);
+  const keepActs = s => P.target.has(s.id) ? [['untarget', 'frei', 'Nicht mehr als Zielwaffe sammeln']]
+    : P.never.has(s.id) ? [['unnever', 'frei', 'Sperre „nie verkaufen“ aufheben']] : [['unkeep', '€', 'Doch verkaufen']];
+  const keepTag = s => P.target.has(s.id) ? 'Ziel' : P.never.has(s.id) ? 'nie verk.' : 'fest';
+  return [
+    ['In den Rucksack', P.take.map(s => ltile(s, ['take', s.new ? 'reparieren' : 'nehmen'], []))],
+    ['Behalten', P.forced.map(s => ltile(s, ['keep', keepTag(s)], keepActs(s)))
+      .concat(P.keep.map(s => ltile(s, ['keep', 'behalten'], [['keep', 'fest', 'Fest behalten (nur diesen Scan)']])))],
+    ['Verkaufen', P.sell.map(s => ltile(s, ['sell', 'verkaufen'], [['keep', 'halt', 'Behalten statt verkaufen'], ['never', 'nie', 'Diese Item-Art nie verkaufen']]))],
+    ['Erweiterungen', (V.exp_placed || []).map(e => ltile({...e, r: 'Common'}, ['take', 'anlegen'], []))
+      .concat((V.expansions || []).map(e => ltile({...e, r: e.r || 'Common'}, null, [])))]
+  ];
+}
+
+function drawLager() {
+  const V = mainView(), info = (S && S.board && S.board.stash_info) || {};
+  const cap = S && S.lager_cap != null ? S.lager_cap : 5;
+  if (!V) { $('lagerH').textContent = 'Lager'; $('lagerBody').innerHTML = '<p class="lempty">Noch nichts erfasst. F8 scrollt das Lager im Spiel ganz durch.</p>'; $('lagerFoot').innerHTML = footHtml(null); return; }
+  const isPlan = V !== S.views.jetzt;
+  const groups = lagerGroups(V, isPlan).filter(g => g[1].length);
+  const n = isPlan ? (lagerPlan(V).forced.length + lagerPlan(V).keep.length) : (info.count != null ? info.count : V.stash.length);
+  $('lagerH').textContent = `Lager ${n}/${cap}`;
+  const g = info.game_count, cnt = info.count || 0;
+  const seen = !info.scrolling || info.complete;
+  const miss = seen && g != null && g > cnt ? g - cnt : 0;
+  const msg = !seen ? '⚠ Nicht alles erfasst – F8 drücken'
+    : miss ? `⚠ ${miss} ${miss === 1 ? 'Teil' : 'Teile'} nicht erkannt – F9 lässt ${miss === 1 ? 'es' : 'sie'} liegen und hält Platz frei`
+    : '✓ Alles erfasst';
+  const head = V.stash.length || cnt ? `<p class="lempty">${msg}${g != null ? ` · Spiel zeigt ${g}` : ''}</p>` : '';
+  $('lagerBody').innerHTML = head + (groups.map(([t, tiles]) => `<div class="lgrp"><h3>${esc(t)} (${tiles.length})</h3><div class="lgrid">${tiles.join('')}</div></div>`).join('') || '<p class="lempty">Lager leer.</p>') +
+    (isPlan && lagerPlan(V).over ? `<p class="lempty">⚠ ${lagerPlan(V).over} mehr fest behalten, als Platz ist.</p>` : '') +
+    (S.target_warning ? `<p class="lempty gap-t">⚠ ${esc(S.target_warning)}</p>` : '');
+  $('lagerFoot').innerHTML = footHtml(isPlan ? lagerPlan(V) : null);
+}
+
+function footHtml(P) {
+  const E = S && S.economy;
+  if (!E || !P) return '<b>Lagerverwaltung</b><br>Plan wählen, um Verkauf und Reparatur zu sehen.';
+  const m = r => E.mult[r], day = Math.max(1, parseInt(store.get('dd-day', '1'), 10) || 1), dm = Math.floor((day - 1) / 8) + 1;
+  const repair = s => s.new ? (m(s.r) == null ? null : dm * Math.round(E.repair_base * m(s.r))) : 0;
+  const sell = s => { if (m(s.r) == null) return null; const b = Math.round(E.sell_base * m(s.r)); return s.new || /^Backpack_/.test(s.id) ? b : Math.round(b * E.sell_intact); };
+  const sum = (l, f) => l.reduce((a, s) => { const v = f(s); return v == null ? a : a + v; }, 0);
+  const mrep = (S.merges || []).reduce((a, mg) => a + (mg.repair || []).reduce((b, r) => b + (m(r) == null ? 0 : dm * Math.round(E.repair_base * m(r))), 0), 0);
+  const rep = sum(P.take, repair) + mrep, gain = sum(P.sell, sell), have = S.scrap, rest = have == null ? null : have + gain - rep;
+  return `<b>Lagerverwaltung</b> · Tag ${day}<br>Schrott ${have == null ? '?' : have} + Verkauf <b>${gain}</b> − Reparatur <b>${rep}</b>` +
+    (rest == null ? '' : ` = <b>${rest}</b>${rest < 0 ? ' (reicht nicht)' : ''}`) + `<br><button type="button" class="lnk" data-open="sec-lager">Schrott und Tag eintragen …</button>`;
+}
+
+/* ---------- Werkbank ---------- */
+function benchHtml() {
+  const mg = S && S.merges || [], W = S && S.werkbank;
+  const rows = mg.map(m => `<div class="mg" data-mid="${esc(m.id)}" data-mr="${esc(m.r)}">${miniTile(m.id, m.r, nameOf(m.id))}<span aria-hidden="true">2× →</span>` +
+    `<span><b>${esc(nameOf(m.id))}</b> → ${esc(rn(nextR(m.r)))}<small>${m.dst && m.dst.where === 'bag' ? 'auf ' + esc((m.dst.cells || []).join(' ')) : 'an der Werkbank'}${(m.repair || []).length ? ' · erst reparieren' : ''}</small></span></div>`).join('');
+  const lim = W && !W.plus ? `Aufgewertet wird höchstens bis ${esc(rn(W.max || W.basis_max || 'Epic'))}.` : 'Aufwerten auch über Lila hinaus.';
+  return `<h2 id="benchH">Werkbank</h2><p class="mute" style="margin:4px 0 10px">Zwei gleiche heile Items ergeben eine Stufe höher. ${lim}</p>` +
+    `<h3 style="margin-top:14px">Geplante Aufwertungen (${mg.length})</h3>${rows}` +
+    '<button type="button" class="btn small" data-open="sec-plus" style="margin-top:12px">Werkbank einstellen</button>';
+}
+
+function drawBench() {
+  const open = store.get('dd-wb-open', '0') === '1', n = (S && S.merges || []).length;
+  $('bench').classList.toggle('open', open);
+  $('btab').setAttribute('aria-expanded', String(open));
+  $('bcnt').textContent = n ? String(n) : '';
+  $('bcnt').hidden = !n;
+  $('bench').classList.toggle('none', !n);          // ohne geplante Aufwertung keine Werkbank-Lasche
+  $('benchP').innerHTML = benchHtml();
+}
+
+/* ---------- Werte, Score-Verlauf ---------- */
+function trackScore() {
+  const J = S.views && S.views.jetzt, O = S.views && S.views.optimal, p = S.progress || {};
+  const key = J ? JSON.stringify(S.grid && S.grid.cells.length) + ':' + J.items.length + ':' + J.score : '';
+  if (key !== chart.key || (p.elapsed || 0) + 1 < (chart.pts.length ? chart.pts[chart.pts.length - 1][0] : 0)) chart = {pts: [], key};
+  if (!O) return;
+  const last = chart.pts[chart.pts.length - 1], t = p.busy ? p.elapsed || 0 : last ? Math.max(last[0], p.elapsed || 0) : p.elapsed || 0;
+  if (!last || last[1] !== O.score || (p.busy && t - last[0] >= 2)) chart.pts.push([t, O.score]);
+}
+
+function chartSvg(J) {
+  const pts = chart.pts; if (!pts.length) return '<svg class="chart" aria-hidden="true"></svg>';
+  const T = Math.max(20, pts[pts.length - 1][0]), lo = Math.min(J.score, ...pts.map(p => p[1])), hi = Math.max(J.score, ...pts.map(p => p[1]));
+  const y = v => hi === lo ? 45 : 82 - (v - lo) / (hi - lo) * 72, x = t => 4 + t / T * 292;
+  const d = pts.map((p, i) => (i ? ' L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join('') + ` L${x(T).toFixed(1)} ${y(pts[pts.length - 1][1]).toFixed(1)}`;
+  return `<svg class="chart" viewBox="0 0 300 90" preserveAspectRatio="none" role="img" aria-label="Verlauf der Bewertung während der Rechnung">` +
+    `<line x1="0" x2="300" y1="${y(J.score)}" y2="${y(J.score)}" stroke="#6c74b8" stroke-dasharray="4 4"/><path d="${d}" fill="none" stroke="#ffc83d" stroke-width="2"/></svg>`;
+}
+
+function drawScore() {
+  const J = S && S.views && S.views.jetzt;
+  if (!J) { $('score').innerHTML = '<p class="mute">Erscheinen nach dem ersten Scan.</p>'; return; }
+  const O = S.views.optimal || J;
+  const hands = O.coop ? O.coop.players.map((h, i) => `P${i + 1} ${h[0]}/${h[1]}`).join(' · ') : O.hands[0] + '/' + O.hands[1];
+  $('score').innerHTML = `<div class="figs" style="margin-top:8px"><div class="fig"><span>Hände belegt</span><strong>${hands}</strong><span>im Plan</span></div>` +
+    `<div class="fig"><span>Items versetzen</span><strong>${O.moves || 0}</strong><span>für den Plan</span></div></div>` +
+    chartSvg(J) + `<small class="mute">Verlauf der Bewertung während der Rechnung (gestrichelt: jetzt ${fmt(J.score)}, Plan ${fmt(O.score)})</small>`;
+}
+
+function drawWeapons() {
+  const V = mainView();
+  if (!V) { $('weap').innerHTML = '<h2>Waffen</h2><p class="mute">Noch keine.</p>'; return; }
+  const J = S.views.jetzt, maxd = Math.max(...[J, S.views.optimal].filter(Boolean).flatMap(v => v.weapons.map(w => w.dps)), 1);
+  const mainK = V.weapons.length ? V.weapons[0].k : -1;
+  $('weap').innerHTML = `<h2>Waffen</h2>` + V.weapons.map(w => {
+    const cw = J.weapons.find(x => x.k === w.k);
+    return `<div class="w" data-k="${w.k}"><div class="wh"><h3>${w.k === mainK ? '★ ' : ''}${esc(w.n)}</h3><small>${esc(rn(w.r))} · ${w.dps ? w.hands + (w.hands === 1 ? ' Hand' : ' Hände') : '<span class="err-t">nicht ausgerüstet</span>'}</small></div>` +
+      `<div class="wbar"><b style="width:${Math.max(1, w.dps / maxd * 100)}%"></b></div><div class="wh"><small>Schaden/s</small><b>${fmt(w.dps)}${cw && V !== J ? ` <small>(jetzt ${fmt(cw.dps)})</small>` : ''}</b></div>` +
+      `<div class="chips">${w.buffs.map(b => `<span style="--rc:${RC[b.r] || '#555'}">${esc(b.n)}: ${esc(b.what)}</span>`).join('') || '<span>keine Verstärker</span>'}</div></div>`;
+  }).join('') + (V.others.length ? `<div class="w"><h3>Wurf-Items &amp; Auslöser</h3><div class="chips">${V.others.map(o => `<span>${esc(o.n)} ${fmt(o.dps)}/s</span>`).join('')}</div></div>` : '');
+}
+
+/* ---------- Vorher/Nachher (state.compare) ---------- */
+const CMP = [['score', 'Bewertung'], ['wsum', 'Waffenschaden/s'], ['thrown', 'Wurf-Items/s'], ['speed', 'Tempo']];
+const fval = (k, v) => v == null ? '–' : k === 'speed' ? '+' + num(v, 0) + ' %' : fmt(v);
+function factorHtml(f) {
+  if (f == null) return '<span class="fx">–</span>';
+  const up = f > 1.0005, down = f < 0.9995;
+  return `<span class="fx${up ? ' up' : down ? ' down' : ''}">${up ? '▲' : down ? '▼' : '='} ×${num(f, 2)}</span>`;
+}
+function cmpFigs(C) {
+  return CMP.map(([k, t]) => { const c = C[k] || {};
+    return `<div class="cfig"><span>${t}</span><strong>${fval(k, c.before)} → ${fval(k, c.after)}</strong>${factorHtml(c.factor)}</div>`; }).join('');
+}
+function weaponCmp(before, after, key) {          // je Waffe Schaden/s vorher und nachher; neu = nur nachher, raus = nur vorher
+  const rows = after.map(w => { const b = before.find(x => key(x) === key(w)); return {n: w.n, r: w.r, b: b ? b.dps : null, a: w.dps}; });
+  return rows.concat(before.filter(b => !after.some(w => key(w) === key(b))).map(b => ({n: b.n, r: b.r, b: b.dps, a: null})));
+}
+function weaponCmpHtml(rows) {
+  return rows.map(r => `<span style="--rc:${RC[r.r] || '#555'}"><b>${esc(r.n)}</b> ${r.b == null ? 'neu' : fmt(r.b)} → ${r.a == null ? 'raus' : fmt(r.a)}` +
+    `${r.b && r.a != null ? ' ×' + num(r.a / r.b, 2) : ''}</span>`).join('');
+}
+function drawCompare() {
+  const C = S && S.compare, J = S && S.views && S.views.jetzt, O = S && S.views && S.views.optimal;
+  $('cmp').hidden = !C || !J;
+  if (!C || !J) return;
+  const rows = O ? weaponCmp(J.weapons, O.weapons, w => w.k) : [];
+  $('cmp').innerHTML = `<div class="wh"><h2>Vorher → nachher</h2><small>${O ? 'jetzt gegen Plan' : 'Plan wird gerechnet'}</small></div>` +
+    `<div class="cfigs">${cmpFigs(C)}</div>` +
+    (rows.length ? `<div class="chips cw" role="list" aria-label="Waffen: Schaden pro Sekunde vorher und nachher">${weaponCmpHtml(rows).replace(/<span style/g, '<span role="listitem" style')}</div>` : '');
+}
+
+/* ---------- Umbau-Ergebnis nach F9 (state.build_result) ---------- */
+const BR_TXT = {'läuft': 'Umbau läuft …', 'fertig': 'fertig ✓', 'angehalten': 'angehalten – Zwischenstand', 'fehler': 'abgebrochen'};
+const dur = s => s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${num(s || 0, 0)} s`;
+function weaponPairs(before, after) {          // je Waffe paaren (Aufwerten ändert die Seltenheit), stärkste zuerst
+  const by = (L, id) => L.filter(w => w.id === id).sort((x, y) => y.dps - x.dps);
+  return [...new Set(after.concat(before).map(w => w.id))].flatMap(id => {
+    const b = by(before, id), a = by(after, id);
+    return Array.from({length: Math.max(a.length, b.length)}, (_, i) => { const w = a[i] || b[i];
+      return {n: w.n, r: w.r, b: b[i] ? b[i].dps : null, a: a[i] ? a[i].dps : null}; });
+  });
+}
+function resultFigs(R) {
+  const B = R.before || {}, A = R.after, D = R.deltas || {}, open = R.status === 'läuft' ? 'läuft …' : '?';
+  return CMP.map(([k, t]) => `<div class="cfig"><span>${t}</span><strong>${fval(k, B[k])} → ${A ? fval(k, A[k]) : open}</strong>` +
+    `${factorHtml(A ? (D[k] || {}).factor : null)}</div>`).join('');
+}
+let resultHtml = '';
+function drawResult() {
+  const R = S && S.build_result, el = $('bres');
+  el.hidden = !R;
+  if (!R) { resultHtml = ''; return; }
+  const meta = [BR_TXT[R.status] || R.status, R.t ? when(R.t) : '', 'Dauer ' + dur(R.seconds), `${R.actions || 0} Aktionen`,
+    `${R.passes || 0} Durchgänge`].filter(Boolean).join(' · ');
+  const rows = R.before && R.after ? weaponPairs(R.before.weapons || [], R.after.weapons || []) : [];
+  const hint = !R.before ? 'Vorher fehlt: F9 konnte das Feld nicht erfassen.'
+    : !R.after && R.status !== 'läuft' ? 'Nachher fehlt, weil nach der letzten Änderung nicht mehr gescannt wurde. Mit F8 scannen, dann zeigt „Vorher → nachher“ oben rechts den Stand.' : '';
+  const head = `<summary><b>Letzter F9-Lauf</b> <span class="rmeta">${esc(meta)}</span></summary>`;
+  const html = head + `<div class="cfigs">${resultFigs(R)}</div>` +
+    (rows.length ? `<div class="chips cw" role="list" aria-label="Waffen: Schaden pro Sekunde vor und nach dem Umbau">${weaponCmpHtml(rows).replace(/<span style/g, '<span role="listitem" style')}</div>` : '') +
+    (R.note ? `<p class="rnote ${R.status === 'fertig' ? 'mute' : 'err-t'}">${esc(R.note)}</p>` : '') +
+    (hint ? `<p class="rnote mute">${hint}</p>` : '');
+  if (html !== resultHtml) {           // aufklappbar; der Auf/Zu-Zustand bleibt beim Neuzeichnen erhalten
+    const d = el.querySelector('details'), open = d ? d.open : R.status === 'läuft';
+    resultHtml = html;
+    el.innerHTML = `<details${open ? ' open' : ''}>${html}</details>`;
+  }
+}
+
+/* ---------- Builds speichern, ansehen, teilen ---------- */
+let builds = [], buildWhich = 'optimal', openBuild = null;
+const when = t => new Date(t * 1000).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+const canSave = () => !!(S && S.views && S.views.jetzt);
+
+async function loadBuilds() {
+  try {
+    const r = await fetch('/builds', {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    builds = await r.json();
+  } catch (e) {
+    builds = [];
+    note('Gespeicherte Builds nicht geladen (' + e.message + '). Seite neu laden.', true);
+  }
+  drawBuilds();
+}
+function note(text, err) { $('bNote').textContent = text; $('bNote').className = err ? 'err-t' : 'mute'; }
+
+function buildRow(b) {
+  const f = b.deltas && b.deltas.score ? b.deltas.score.factor : null, open = b.id === openBuild;
+  return `<li data-bid="${esc(b.id)}"${open ? ' class="open"' : ''}><span><b>${esc(b.name)}</b><small>${esc(when(b.t))} · Wert ${fmt(b.score)} · Waffen ${fmt(b.wsum)}/s</small></span>` +
+    `${factorHtml(f)}<button type="button" class="btn small" data-bact="view" aria-expanded="${open}" aria-controls="bview">${open ? 'Schließen' : 'Ansehen'}</button>` +
+    `<a class="btn small" href="/builds/${encodeURIComponent(b.id)}.html" download="rucksack_build_${esc(b.id)}.html" title="Eigenständige HTML-Datei herunterladen, zum Verschicken">Teilen/Export</a></li>`;
+}
+function drawBuilds() {
+  document.querySelectorAll('#bWhich button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.w === buildWhich)));
+  if (!$('bSaveBtn').classList.contains('busy')) $('bSaveBtn').disabled = !canSave();
+  $('bSaveBtn').title = canSave() ? '' : 'Erst scannen – dann gibt es etwas zu speichern';
+  $('buildsC').hidden = !canSave() && !builds.length;
+  $('buildsH').textContent = builds.length ? `Gespeicherte Aufbauten (${builds.length})` : 'Gespeicherte Aufbauten';
+  $('blist').innerHTML = builds.map(buildRow).join('') ||
+    '<li class="plain mute">Noch nichts gespeichert. Name eingeben, Plan oder Jetzt wählen und „Aufbau speichern“ drücken.</li>';
+}
+
+async function saveBuild(e) {
+  e.preventDefault();
+  const btn = $('bSaveBtn');
+  if (btn.disabled) return;
+  btn.disabled = true; btn.classList.add('busy'); note('Speichere …');
+  try {
+    const r = await fetch('/builds/save', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name: $('bName').value.trim(), which: buildWhich})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Unbekannter Fehler');
+    $('bName').value = '';
+    note(`Gespeichert: „${d.name}“.`);
+    await loadBuilds();
+  } catch (err) {
+    note('Speichern hat nicht geklappt: ' + err.message, true);
+  } finally {
+    btn.classList.remove('busy'); btn.disabled = !canSave();
+  }
+}
+
+async function toggleBuild(id) {
+  if (openBuild === id) { openBuild = null; $('bview').innerHTML = ''; drawBuilds(); return; }
+  openBuild = id; drawBuilds();
+  $('bview').innerHTML = '<p class="mute">Lade Build …</p>';
+  try {
+    const r = await fetch('/builds/' + encodeURIComponent(id), {cache: 'no-store'});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+    if (openBuild === id) $('bview').innerHTML = buildViewHtml(d);
+  } catch (e) {
+    if (openBuild === id) $('bview').innerHTML = `<p class="err-t">Build ließ sich nicht laden (${esc(e.message)}). Liste neu laden und erneut versuchen.</p>`;
+  }
+}
+
+function buildViewHtml(B) {
+  const after = B.which === 'jetzt' ? 'Gespeichert (Jetzt)' : 'Nachher (Plan)';
+  const pair = [['Vorher', B.before], [after, B.after]].filter(v => v[1]);
+  const rows = B.before && B.after ? weaponCmp(B.before.weapons || [], B.after.weapons || [], w => w.id + '@' + w.r) : [];
+  return `<h3>${esc(B.name)}</h3><div class="cfigs">${cmpFigs(B.deltas || {})}</div>` +
+    (rows.length ? `<div class="chips cw">${weaponCmpHtml(rows)}</div>` : '') +
+    `<div class="bpair">${pair.map(([t, V]) => `<figure><figcaption>${esc(t)}</figcaption>${miniBoard(B.grid, V)}</figure>`).join('')}</div>`;
+}
+
+function miniBoard(grid, V) {        // Rucksack eines gespeicherten Builds nachbilden (ohne Hover, nur Ansicht)
+  const items = (V.items || []).filter(i => Array.isArray(i.c) && i.c.length);
+  const seen = new Set(), cells = ((grid && grid.cells) || []).concat(items.flatMap(i => i.c)).filter(c => !seen.has(c.join()) && seen.add(c.join()));
+  if (!cells.length) return '<p class="mute">Keine Felder gespeichert.</p>';
+  const [x0, y0, x1, y1] = bbox(cells), cols = x1 - x0 + 1, rows = y1 - y0 + 1;
+  const pos = (x, y, w, h) => `left:${pct(x - x0, cols)};top:${pct(y - y0, rows)};width:${pct(w, cols)};height:${pct(h, rows)}`;
+  const cellH = cells.map(([x, y]) => `<div class="cell" style="${pos(x, y, 1, 1)}"></div>`).join('');
+  const itH = items.map(i => {
+    const [a, b, c, d] = bbox(i.c), w = c - a + 1, h = d - b + 1, rr = i.rr || 0, odd = rr % 2 === 1;
+    const pic = badIcon.has(i.id) ? `<span class="nm">${esc(i.n)}</span>` : `<img alt="" data-id="${esc(i.id)}" src="/icons/${encodeURIComponent(i.id)}.png" ` +
+      `style="width:${odd ? h / w * 100 : 100}%;height:${odd ? w / h * 100 : 100}%;transform:translate(-50%,-50%) rotate(${rr * 90}deg)">`;
+    return `<div class="bit" style="--rc:${RC[i.r] || '#888'};${pos(a, b, w, h)}">${tileCells(i, a, b, w, h)}${pic}</div>`;
+  }).join('');
+  const label = `${items.length} Items: ` + items.map(i => `${i.n} (${rn(i.r)})`).join(', ');
+  return `<div class="bag bmini"><div class="board" role="img" aria-label="${esc(label)}" style="aspect-ratio:${cols}/${rows}">${cellH}${itH}</div></div>`;
+}
+
+/* ---------- Umbau-Schritte ---------- */
+function stepItems(V, J) {
+  const jk = new Map(J.items.map(i => [i.k, i])), same = (a, b) => a.c.map(cn).sort().join() === b.c.map(cn).sort().join();
+  const rank = it => (V.weapons.some(w => w.k === it.k) ? 0 : V.links.some(l => l[0] === it.k) ? 1 : 2);
+  const moved = V.items.filter(it => { const o = jk.get(it.k); return !o || !same(o, it) || it.rot !== 0; }).sort((a, b) => rank(a) - rank(b));
+  const li = (it, op, html) => ({n: it.n, op, html: `<li data-n="${esc(it.n)}" data-op="${op}">${miniTile(it.id, it.r || 'Common', it.n)}<span>${html}</span></li>`});
+  const out = V.stash.filter(s => s.from_bag).map(s => li(s, 'to_lager', `<b>${esc(s.n)}</b> von <code>${(jk.get(s.k) || {c: []}).c.map(cn).join(' ')}</code> ins Lager legen.${s.unvalued ? ' <span class="gap-t">Wirkung nicht im Modell – behalte es, wenn du es brauchst.</span>' : ''}`));
+  const mg = (S.merges || []).map(m => li({n: nameOf(m.id), id: m.id, r: m.r}, 'merge', `<b>2× ${esc(nameOf(m.id))}</b> (${esc(rn(m.r))}) an der Werkbank zu ${esc(rn(nextR(m.r)))} aufwerten.`));
+  const ex = (V.exp_placed || []).map(e => li({...e, r: 'Common'}, 'expansion', `<b>${esc(e.n)}</b> an <code>${e.c.map(cn).join(' ')}</code> anlegen (gold umrandet).`));
+  const mv = moved.filter(it => jk.get(it.k)).map(it => li(it, 'move_bag', `<b>${esc(it.n)}</b> von <code>${jk.get(it.k).c.map(cn).join(' ')}</code> nach <code>${it.c.map(cn).join(' ')}</code>${it.rot ? `, <b>${it.rot * 90}°</b> drehen` : ''}.`));
+  const inn = moved.filter(it => !jk.get(it.k)).map(it => li(it, 'place', `<b>${esc(it.n)}</b>${it.new ? ' reparieren und' : ''} aus dem Lager nach <code>${it.c.map(cn).join(' ')}</code>${it.rr ? ` (${it.rr * 90}° gedreht)` : ''}.`));
+  return out.concat(mg, ex, mv, inn);
+}
+
+function drawSteps() {
+  const RP = runOrPlan(), L0 = liveAction();
+  $('stepsC').hidden = !RP.P && !RP.R && !(L0 && L0.acts) && !(S && S.views && S.views.optimal);
+  if (RP.P) return drawPlanSteps(RP.P);
+  planMode(false);
+  if (RP.R) return drawRunSteps(RP.R);
+  const J = S && S.views && S.views.jetzt, O = S && S.views && S.views.optimal, L = liveAction();
+  if (L && L.acts) return drawBuildSteps(L);
+  if (!J) { $('stepsH').textContent = 'Umbau-Schritte'; $('steps').innerHTML = '<li class="plain mute">Erscheinen nach dem ersten Scan.</li>'; return; }
+  if (!O) { $('stepsH').textContent = 'Umbau-Schritte'; $('steps').innerHTML = '<li class="plain mute">Erscheinen, sobald der erste Plan steht (etwa 15 s).</li>'; return; }
+  const list = stepItems(O, J);
+  $('stepsH').textContent = `Umbau-Schritte (${list.length})`;
+  const now = L ? list.findIndex(s => s.n === L.name && (s.op === L.op || L.op === 'move_bag' || L.op === 'place')) : -1;
+  $('steps').innerHTML = list.map((s, i) => i === now ? s.html.replace('<li ', '<li class="now" aria-current="step" ') : s.html).join('') ||
+    '<li class="plain">Nichts zu ändern – deine Anordnung ist schon die beste gefundene.</li>';
+}
+
+function buildStepHtml(a, j, L) {
+  const st = L.idx == null || j > L.idx ? '' : j < L.idx ? 'done' : 'now', name = a.name || nameOf(a.id);
+  const cells = (l, w) => Array.isArray(l) && l.length ? ` ${w} <code>${esc(l.join(' '))}</code>` : '';
+  const bench = a.where === 'tmp' || a.op === 'merge' && a.where !== 'bag' ? ' · an der Werkbank' : '';
+  return `<li${st ? ` class="${st}"` : ''}${st === 'now' ? ' aria-current="step"' : ''} data-op="${esc(a.op)}">${miniTile(a.id, a.r || 'Common', name)}` +
+    `<span>${esc(OPS[a.op] || a.op)}: <b>${esc(name)}</b>${a.r ? ` (${esc(rn(a.r))})` : ''}${cells(a.frm, 'von')}${cells(a.to, 'nach')}${bench}` +
+    `${st === 'done' ? '<span class="sr">, erledigt</span>' : ''}</span></li>`;
+}
+
+function drawBuildSteps(L) {      // F9 läuft: ganze Arbeitsliste des Servers, erledigt / läuft / offen
+  $('stepsH').textContent = `Umbau läuft – Arbeitsliste (${L.idx == null ? 0 : L.idx}/${L.n} erledigt)`;
+  $('steps').innerHTML = L.acts.map((a, j) => buildStepHtml(a, j, L)).join('') || '<li class="plain mute">Keine Schritte – nichts zu tun.</li>';
+}
+
+/* ---------- F9-Fortschritt (state.run) und „Nur planen“ (state.preview) ---------- */
+const PHASES = [['scannen', 'Erfassen'], ['rechnen', 'Planen'], ['umbauen', 'Umbauen'], ['kontrolle', 'Kontrolle']];
+const RUN_END = {'fertig': 'Fertig ✓', 'angehalten': 'Angehalten – Zwischenstand', 'fehler': 'Abgebrochen'};
+const RUN_WAIT = {scannen: 'Lager wird erfasst …', rechnen: 'Plan wird gerechnet …', umbauen: 'Umbau startet …',
+  kontrolle: 'Kontrolle: neu erfassen und nachbessern …'};
+const htmlCache = {};
+const setH = (id, h) => { if (htmlCache[id] === h) return false; htmlCache[id] = h; $(id).innerHTML = h; return true; };
+const setT = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+const mmss = s => { const t = Math.max(0, Math.round(s)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const runOf = () => S && S.run && typeof S.run === 'object' ? S.run : null;
+let planDone = new Set(), planId = '';
+
+function runOrPlan() {          // was oben und unten steht: laufendes F9 > neuere Nachbau-Liste > letzter F9-Lauf
+  const R = runOf(), P = S && S.plan_only && S.preview ? S.preview : null;
+  if (R && R.active) return {R};
+  const shown = R && store.get('dd-run-hide', '') !== String(R.id) ? R : null;
+  if (P && (!shown || P.t > shown.id)) return {P};
+  return shown ? {R: shown} : {};
+}
+function planChecks(P) {        // Haken je Nachbau-Liste, bleiben beim Neuladen erhalten
+  if (P.id !== planId) {
+    planId = P.id; planDone = new Set();
+    try { const d = JSON.parse(store.get('dd-plan-check', '{}')); if (d.id === P.id) planDone = new Set(d.done || []); } catch (e) { planDone = new Set(); }
+  }
+  return planDone;
+}
+const savePlanChecks = () => store.set('dd-plan-check', JSON.stringify({id: planId, done: [...planDone]}));
+const planNext = P => (P.steps || []).findIndex((s, j) => !planChecks(P).has(j));
+function stepDetail(s) {
+  const cells = (l, w) => Array.isArray(l) && l.length ? `${w} <code>${esc(l.join(' '))}</code>` : '';
+  return [cells(s.frm, 'von'), cells(s.to, 'nach')].filter(Boolean).join(' ') + (s.op === 'place' && s.rr ? `, ${s.rr * 90}° gedreht` : '');
+}
+
+function drawRun() {
+  const {R, P} = runOrPlan();
+  $('runbar').hidden = !R;                     // Leiste oben nur fuer laufendes/letztes F9; Anleitung steht in der Liste
+  if (R) drawRunBar(R);
+  if (P) drawPlanHead(P);
+  drawDeep(R);
+}
+/* Suche nach besserer Anordnung: laeuft parallel zum Einsetzen weiter */
+function deepLine(R) {
+  const D = S && S.deep;
+  if (!D || !(D.busy || D.gain != null)) return '';
+  const p = Math.round(Math.max(0, Math.min(100, D.pct || 0)));
+  const end = !D.busy || !(R && R.active);
+  const g = D.gain == null ? '' : D.gain > 0.05
+    ? ` – bisher <b>+${String(D.gain).replace('.', ',')} %</b> besser` + (end ? (D.gain >= D.refine_min ? ', noch einmal F9 lohnt sich' : ', Nachbessern lohnt sich nicht') : '')
+    : ' – bisher keine bessere gefunden';
+  return (D.busy ? `Sucht noch bessere Anordnung · ${p} %` : 'Suche nach besserer Anordnung fertig') + g;
+}
+function drawDeep(R) {
+  const D = S && S.deep, show = !!(R && D && (D.busy || D.gain != null));
+  $('deepRow').hidden = !show;
+  if (!show) return;
+  const p = Math.max(0, Math.min(100, D.pct || 0));
+  $('deepP').firstElementChild.style.width = p + '%';
+  $('deepP').setAttribute('aria-valuenow', String(Math.round(p)));
+  setH('deepT', deepLine(R));
+}
+function runBarProg(pct) {
+  const p = Math.max(0, Math.min(100, pct || 0));
+  $('runP').firstElementChild.style.width = p + '%';
+  $('runP').setAttribute('aria-valuenow', String(Math.round(p)));
+}
+function drawRunBar(R) {
+  const dev = (R.devs || [])[R.devs.length - 1], at = PHASES.findIndex(p => p[0] === R.phase);
+  $('runbar').className = 'runbar' + (dev || !R.active && R.phase !== 'fertig' ? ' bad' : '');
+  $('runPh').hidden = !R.active;
+  setH('runPh', PHASES.map(([k, t], j) => `<li class="${j < at ? 'ok' : j === at ? 'on' : ''}"${j === at ? ' aria-current="step"' : ''}>${t}</li>`).join(''));
+  setT('runNow', !R.active ? `F9 ${RUN_END[R.phase] || R.phase} · ${R.done_total} Schritte erledigt · Dauer ${dur(R.elapsed_s)}`
+    : R.text ? `Schritt ${R.step}/${R.total}: ${R.text}` : RUN_WAIT[R.phase] || 'F9 läuft …');
+  setT('runEta', !R.active ? '' : R.eta_s != null ? `noch ≈ ${mmss(R.eta_s)}` : R.total ? '' : 'Restzeit folgt nach dem Planen');
+  runBarProg(R.total ? R.done / R.total * 100 : 0);
+  const sub = [R.active && R.next ? 'Als Nächstes: ' + esc(R.next) : '', R.attempt > 1 ? `Anlauf ${R.attempt}` : '',
+    dev ? `<span class="rdev">✕ Abweichung${dev.step ? ` bei Schritt ${dev.step}` : ''}: ${esc(dev.why)}</span>` : '',
+    !R.active && R.note ? `<span class="${R.phase === 'fertig' ? '' : 'rdev'}">${esc(R.note)}</span>` : '',
+    R.active ? 'Maus nicht bewegen · Stopp mit F10' : ''].filter(Boolean).join(' · ');
+  setH('runSub', sub);
+  setH('runActs', R.active ? '' : '<button type="button" class="btn small" data-run="hide">Ausblenden</button>');
+}
+function drawPlanHead(P) {       // Kopf der Anleitung: Als Naechstes, Fortschritt, EIN „Ab hier automatisch“
+  const n = (P.steps || []).length, done = planChecks(P).size, nx = planNext(P), pct = n ? Math.round(done / n * 100) : 100;
+  const msg = P.stale ? '<span class="rdev">⚠ Anleitung veraltet: Rucksack oder Lager haben sich geändert. F9 drücken für eine neue.</span>'
+    : nx >= 0 ? `<b>Als Nächstes:</b> ${nx + 1}. ${esc(P.steps[nx].text)}` : n ? 'Alles abgehakt ✓ – mit F8 prüfen, ob alles sitzt.' : 'Nichts zu tun ✓';
+  const newer = P.busy && !P.stale ? ' · Inzwischen gibt es einen besseren Plan: F9 erneut drücken.' : '';
+  const html = `<div class="ptxt"><p>${msg}${newer}</p>` +
+    `<div class="prog" role="progressbar" aria-label="Abgehakte Schritte" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><b style="width:${pct}%"></b></div>` +
+    `<small class="mute">${done} von ${n} Schritten abgehakt · im Spiel der Reihe nach nachbauen, die Maus bleibt bei dir</small><small class="mute" id="planDeep"></small></div>` +
+    (n ? '<div class="acts">' + (done ? '<button type="button" class="btn" data-run="clear">Haken entfernen</button>' : '') +
+      '<button type="button" class="btn pri" data-run="auto" title="Der Rechner übernimmt den Rest: erfasst neu, wenn du schon etwas umgebaut hast. Maus dann nicht bewegen, Stopp mit F10.">Ab hier automatisch</button></div>' : '');
+  if (setH('planHead', html)) htmlCache.planDeep = null;
+  setH('planDeep', deepLine(null));
+}
+function planMode(on) {          // Anleitung steht ganz oben (#pfirst), sonst rechts unter der Werkbank
+  $('planHead').hidden = !on; $('planEnd').hidden = !on;
+  $('planWrap').classList.toggle('on', on); $('steps').classList.toggle('plan', on);
+  const home = on ? $('pfirst') : $('side');
+  if ($('stepsC').parentElement !== home) { if (on) home.prepend($('stepsC')); else $('benchP').after($('stepsC')); }
+  $('pfirst').hidden = !on;
+  if (!on) { htmlCache.planHead = htmlCache.planEnd = htmlCache.steps = htmlCache.planDeep = null; }
+}
+function planStepHtml(s, j, done, nx) {
+  const st = done.has(j) ? 'done' : j === nx ? 'now' : '';
+  return `<li${st ? ` class="${st}"` : ''}${st === 'now' ? ' aria-current="step"' : ''}><label>` +
+    `<input type="checkbox" data-pi="${j}"${done.has(j) ? ' checked' : ''}>${miniTile(s.id, s.r || 'Common', s.name)}` +
+    `<span><b>${esc(s.text)}</b>${stepDetail(s) ? `<span class="det">${stepDetail(s)}</span>` : ''}</span></label></li>`;
+}
+function drawPlanSteps(P) {
+  const done = planChecks(P), nx = planNext(P), steps = P.steps || [], E = P.end || {};
+  planMode(true);
+  $('stepsH').textContent = `Anleitung: ${steps.length} Schritte (${done.size} erledigt)`;
+  drawPlanHead(P);
+  setH('planEnd', `<figcaption>Endbild (Plan)${E.figs && E.figs.score != null ? ' · Wert ' + fmt(E.figs.score) : ''}</figcaption>` +
+    miniBoard({cells: E.cells || []}, E));
+  const fp = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.pi : undefined;
+  const html = steps.map((s, j) => planStepHtml(s, j, done, nx)).join('') || '<li class="plain">Nichts zu tun – deine Anordnung ist schon die beste gefundene.</li>';
+  if (setH('steps', html) && fp !== undefined) { const el = document.querySelector(`#steps [data-pi="${fp}"]`); if (el) el.focus({preventScroll: true}); }
+}
+function runStepHtml(s) {
+  const st = s.state === 'open' ? '' : s.state, tag = {done: 'erledigt', now: 'läuft', fail: 'nicht ausgeführt'}[s.state] || 'offen';
+  return `<li${st ? ` class="${st}"` : ''}${st === 'now' ? ' aria-current="step"' : ''}>${miniTile(s.id, s.r || 'Common', s.name)}` +
+    `<span><b>${esc(s.text)}</b>${stepDetail(s) ? `<span class="det">${stepDetail(s)}</span>` : ''}` +
+    `${s.why ? `<span class="why">✕ ${esc(s.why)}</span>` : ''}<span class="sr">, ${tag}</span></span></li>`;
+}
+function drawRunSteps(R) {
+  $('stepsH').textContent = R.active ? `F9-Arbeitsliste: ${R.done} von ${R.total} erledigt${R.attempt > 1 ? ` (Anlauf ${R.attempt})` : ''}`
+    : `Letzter F9-Lauf: ${RUN_END[R.phase] || R.phase}, ${R.done} von ${R.total} erledigt`;
+  const hist = (R.history || []).map(h => `<li class="plain hist"><span>Anlauf ${h.attempt}: ${h.done} von ${h.total} erledigt` +
+    `${h.why ? ` – <span class="rdev">✕ ${esc(h.why)}</span>` : ''}</span></li>`).join('');
+  $('steps').innerHTML = hist + ((R.steps || []).map(runStepHtml).join('') ||
+    `<li class="plain mute">${R.active ? 'Die Liste erscheint, sobald der Plan steht.' : 'Keine Schritte.'}</li>`);
+}
+function onRunAct(e) {
+  const b = e.target.closest('[data-run]');
+  if (!b) return;
+  const {R, P} = runOrPlan(), a = b.dataset.run;
+  if (a === 'auto') return post('/build/auto', {done: P ? planChecks(P).size : 0}, b);
+  if (a === 'clear' && P) { planDone = new Set(); savePlanChecks(); drawPlanSteps(P); drawRun(); return; }
+  if (a === 'hide' && R) { store.set('dd-run-hide', String(R.id)); drawRun(); drawSteps(); $('build').focus(); }
+}
+function onPlanCheck(e) {
+  const t = e.target, P = runOrPlan().P;
+  if (!P || !t.dataset || t.dataset.pi === undefined) return;
+  const j = +t.dataset.pi;
+  if (t.checked) planChecks(P).add(j); else planChecks(P).delete(j);
+  savePlanChecks(); drawPlanSteps(P); drawRun();
+}
+function drawMode() {
+  const on = !!(S && S.plan_only);
+  document.querySelectorAll('#f9Mode button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.m === 'plan') === on)));
+  setH('build', on ? 'Anleitung zeigen <kbd>F9</kbd>' : 'Umbauen <kbd>F9</kbd>');
+  $('build').title = on ? 'Nur Anleitung: Endbild und Schrittliste zum Nachbauen zeigen (wie F9 im Spiel). Die Maus bleibt bei dir.'
+    : 'Automatisch umbauen: erfassen, aufwerten, verkaufen, Erweiterungen anlegen und umbauen (wie F9 im Spiel). Maus währenddessen nicht bewegen.';
+}
+
+/* ---------- Kopfleiste ---------- */
+let errUntil = 0;                // nach einem Fehler bleibt die Statuszeile 8 s sichtbar
+const plainTxt = s => String(s || '').replace(/Nur planen/g, 'Nur Anleitung');
+const ERR_TXT = [
+  [/fenster|window|nicht gefunden|not found/i, 'Spielfenster nicht gefunden. Deadly Days starten, Inventar öffnen und F8 drücken.'],
+  [/screenshot|bildschirm|capture|grab/i, 'Der Bildschirm kann nicht gelesen werden. Spiel im Vordergrund lassen und F8 erneut drücken.'],
+  [/raster|grid|rucksack|erkann|unbrauchbar/i, 'Rucksack nicht erkannt. Im Spiel das Inventar ganz öffnen und F8 erneut drücken.'],
+  [/abgebrochen|angehalten|stopp|F10/i, 'Angehalten. Mit F8 neu erfassen, dann F9.']];
+function plainErr(status, err) { // Fehler in Klartext mit naechster Handlung; Rohtext steht klein darunter
+  const raw = [status, err].filter(Boolean).join(': '), hit = ERR_TXT.find(([re]) => re.test(raw));
+  return hit ? hit[1] : `${plainTxt(status) || 'Das hat nicht geklappt'}. Mit F8 erneut versuchen; hilft das nicht, die App neu starten.`;
+}
+function drawGame() {
+  const g = S.game || {}, ge = $('game');
+  ge.textContent = !g.available ? 'Bildschirm kann nicht gelesen werden' : g.running ? '● Spiel gefunden' : '○ Spiel nicht gefunden – Deadly Days starten';
+  ge.dataset.on = g.running ? '1' : '0';
+  const co = S.coop || {}, cb = $('coopBadge');
+  cb.hidden = !co.active;
+  if (co.active) {
+    cb.textContent = `Koop (experimentell) · P1 Spalten A–${String.fromCharCode(64 + co.active.split_col)} · P2 ab ${String.fromCharCode(65 + co.active.split_col)} · Synergien über die Grenze ${co.active.cross_synergy ? 'an' : 'aus'}`;
+    cb.title = 'Zwei Rucksäcke: je Spieler eigene Hände. F9 baut das ganze Feld um; der Spieler an diesem PC muss dran sein.';
+  }
+}
+function drawStatus() {
+  const p = S.progress || {}, el = $('prog'), {R, P} = runOrPlan(), err = !!S.error || Date.now() < errUntil;
+  $('status').textContent = S.error ? plainErr(S.status, S.error) : plainTxt(S.status);
+  $('ver').textContent = S.version ? 'v' + S.version : '';
+  $('footV').textContent = S.version ? ' · v' + S.version : '';
+  drawGame();
+  $('status').className = S.error || /nicht|fehl|unbrauchbar/i.test(S.status) ? 'err-t' : '';
+  $('stat').classList.toggle('quiet', !!(R || P) && !err);
+  el.classList.toggle('idle', !p.busy);
+  el.firstElementChild.style.width = (p.pct || 0) + '%';
+  el.setAttribute('aria-valuenow', String(Math.round(p.pct || 0)));
+  const sw = S.sweep ? (p.busy ? ' · ' : '') + plainTxt(S.sweep) : '';
+  $('progT').textContent = (S.error ? `Technik: ${S.status}: ${S.error}` : p.busy ? `Rechnet … ${Math.round(p.elapsed || 0)} s` : '') + (S.error ? '' : sw);
+  $('progT').title = p.busy ? `${num(p.iterations || 0, 0)} geprüfte Züge` : '';
+  const B = buildInfo(), rr = runOf();
+  $('stop').classList.toggle('stop', !!((rr && rr.active) || scanning() || (B && B.active)));
+  $('warns').innerHTML = (S.warnings || []).map(w => `<li>${esc(w)}</li>`).join('');
+}
+function drawScaleBan() {        // nur bei anderer Aufloesung als 1920x1080 (E6: Standard bleibt aus)
+  const sc = S.scale || {}, off = sc.mode !== 'auto';
+  const show = !!(sc.width && !(sc.width === 1920 && sc.height === 1080) && (off || sc.warning));
+  $('scaleBan').hidden = !show;
+  if (!show) return;
+  setH('scaleBan', `<span>Das Spiel läuft in ${sc.width}×${sc.height}, getestet ist der Rechner mit 1920×1080. ` +
+    `${off ? 'Schalte die Anpassung ein, damit Scan und Maus stimmen.' : esc(sc.warning)}</span>` +
+    (off ? '<button type="button" class="btn small" data-scale="auto">Anpassung einschalten</button>' : '') +
+    '<button type="button" class="btn small" data-open="sec-build">Mehr dazu</button>');
+}
+/* ---------- Erststart-Karte (state.first_run, POST /setup) ---------- */
+let setupSel = {weapon_mode: 'fern', plan_only: true, plus: false};
+function setupSeg(k, opts, label) {
+  return `<div class="seg" role="group" aria-label="${label}">` + opts.map(([v, t]) =>
+    `<button type="button" data-su="${k}" data-sv="${v}" aria-pressed="${String(setupSel[k]) === v}">${t}</button>`).join('') + '</div>';
+}
+function drawSetup() {
+  const on = !!(S && S.first_run);
+  $('setup').hidden = !on;
+  if (!on) return;
+  setH('setup', '<h2 id="setupH">Willkommen! Drei kurze Fragen</h2><p class="snote">Alles lässt sich später unter „Einstellungen“ ändern.</p>' +
+    `<div class="q"><span>Welche Waffen spielst du?</span>${setupSeg('weapon_mode', [['fern', 'Fernkampf'], ['nah', 'Nahkampf'], ['alle', 'Alle']], 'Waffenart')}</div>` +
+    `<div class="q"><span>Was soll F9 tun?</span>${setupSeg('plan_only', [['true', 'Nur Anleitung'], ['false', 'Automatisch umbauen']], 'Was F9 im Spiel tut')}` +
+    '<small>Nur Anleitung: Du bekommst Endbild und Schrittliste und baust selbst. Automatisch umbauen: Der Rechner übernimmt die Maus, Stopp mit F10.</small></div>' +
+    `<div class="q"><label class="chk"><input type="checkbox" data-su="plus"${setupSel.plus ? ' checked' : ''}> Werkbank-Upgrade im Spiel schon gekauft</label>` +
+    '<small>Dann wertet der Rechner auch über Lila hinaus auf.</small></div>' +
+    '<button type="button" class="btn pri go" data-su="go">Los</button>');
+}
+function onSetup(e) {
+  const t = e.target.closest('[data-su]');
+  if (!t) return;
+  const k = t.dataset.su;
+  if (k === 'go') return post('/setup', setupSel, t);
+  if (k === 'plus') { setupSel = {...setupSel, plus: t.checked}; return; }
+  setupSel = {...setupSel, [k]: k === 'plan_only' ? t.dataset.sv === 'true' : t.dataset.sv};
+  drawSetup();
+  refocusEx(`[data-su="${k}"][data-sv="${t.dataset.sv}"]`);
+}
+/* ---------- Tipps (einmalig, localStorage) ---------- */
+const TIPS = {
+  confirm: 'Wichtig: „Bestätigen“ im Spiel drückst du immer selbst, erst wenn alles sitzt.',
+  hold: 'Tipp: Stell im Spiel die Haltezeit fürs Verkaufen auf 0,1 s und trag den Wert hier ein. Dann ist F9 viel schneller.'};
+function tipNow() {
+  const seen = k => store.get('dd-tip-' + k, '') === '1', {R, P} = runOrPlan();
+  if (!seen('confirm') && (P || (S.views && S.views.optimal))) return 'confirm';
+  if (!seen('hold') && R && !R.active && R.phase === 'fertig' && (S.holds || {}).sell > 0.3) return 'hold';
+  return '';
+}
+function drawTips() {
+  const k = S && !S.first_run ? tipNow() : '';
+  $('tipline').hidden = !k;
+  setH('tipline', k ? `<p>${esc(TIPS[k])}</p>` + (k === 'hold' ? '<button type="button" class="btn small" data-open="sec-build">Haltezeit eintragen</button>' : '') +
+    `<button type="button" class="btn small" data-tip="${k}">Verstanden</button>` : '');
+}
+function onDocClick(e) {         // Verweise [data-open], Tipp schliessen, Skalier-Hinweis
+  const o = e.target.closest('[data-open]'), tp = e.target.closest('[data-tip]'), sc = e.target.closest('[data-scale]');
+  if (o) {
+    const id = o.dataset.open;
+    if (id.startsWith('sec-')) return openSettings(id);
+    const el = $(id); if (!el) return;
+    el.scrollIntoView({block: 'start'});
+    const f = el.querySelector('select,button,input'); if (f) f.focus({preventScroll: true});
+    return;
+  }
+  if (tp) { store.set('dd-tip-' + tp.dataset.tip, '1'); return drawTips(); }
+  if (sc) return post('/scale', {mode: 'auto'}, sc);
+}
+
+/* ---------- Hover-Karte ---------- */
+function linkLines(V, it) {
+  const by = new Map(V.items.map(i => [i.k, i]));
+  const inc = V.links.filter(l => l[1] === it.k).map(l => `<div><span style="color:var(--gold)">◀</span> ${esc((by.get(l[0]) || {}).n || '?')}: ${esc(l[2])}</div>`);
+  const out = V.links.filter(l => l[0] === it.k).map(l => `<div><span style="color:var(--mark)">▶</span> ${esc(l[2])} auf ${esc((by.get(l[1]) || {}).n || '?')}</div>`);
+  const none = !out.length && it.m && it.m.length ? `<div class="mute">markiert ${it.m.length} Felder, trifft dort aber nichts</div>` : '';
+  return inc.length || out.length || none ? `<div class="lk"><b>Verbindungen</b>${inc.join('')}${out.join('')}${none}</div>` : '';
+}
+
+function tipItem(it, V) {
+  const w = V.weapons.find(x => x.k === it.k), o = V.others.find(x => x.k === it.k), J = S.views.jetzt;
+  const jw = w && J.weapons.find(x => x.k === it.k);
+  const rows = [['Felder', it.c.map(cn).join(' ')]];
+  if (w) rows.push(['Schaden/s', fmt(w.dps) + (jw && V !== J ? ` (jetzt ${fmt(jw.dps)})` : '')], ['Hände', w.dps ? String(w.hands) : 'nicht ausgerüstet']);
+  if (o) rows.push(['Wurf/Auslöser', fmt(o.dps) + '/s']);
+  if (it.rr) rows.push(['Drehung', it.rr * 90 + '°']);
+  if (it.unsure || it.unknown) rows.push(['Erkennung', it.unknown ? 'unbekannt' : 'unsicher' + (it.conf != null ? ` (${Math.round(it.conf * 100)} %)` : '')]);
+  const flags = [it.from_stash ? 'aus dem Lager' : '', it.new ? 'kaputt – erst reparieren' : ''].filter(Boolean).join(' · ');
+  return `<div class="th">${miniTile(it.id, it.r, it.n)}<div><b>${esc(it.n)}</b><br><span class="rar" style="--rc:${RC[it.r] || '#888'}">${esc(rn(it.r))}</span>${flags ? ` <small class="mute">${esc(flags)}</small>` : ''}</div></div>` +
+    (it.d ? `<p>${esc(it.d.replace(/\n+/g, ' '))}</p>` : '') + `<dl>${rows.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` + linkLines(V, it);
+}
+
+function tipStash(id, key) {
+  const V = mainView(); if (!V) return '';
+  const s = V.stash.find(x => skey(x) === key) || V.items.find(x => x.id === id && x.from_stash) || (V.exp_placed || []).find(x => x.id === id) || {id, n: nameOf(id), r: 'Common'};
+  const d = [S.views.jetzt, S.views.optimal].filter(Boolean).flatMap(v => v.items).find(x => x.id === id);
+  const desc = s.d || (d && d.d) || '';
+  const P = V !== S.views.jetzt ? lagerPlan(V) : null;
+  const fate = !P ? '' : P.take.includes(s) ? 'kommt in den Rucksack' : P.sell.includes(s) ? 'wird verkauft (F9)' : P.forced.includes(s) || P.keep.includes(s) ? 'bleibt im Lager' : '';
+  return `<div class="th">${miniTile(id, s.r, s.n)}<div><b>${esc(s.n)}</b><br><span class="rar" style="--rc:${RC[s.r] || '#888'}">${esc(rn(s.r))}</span></div></div>` +
+    (desc ? `<p>${esc(desc.replace(/\n+/g, ' '))}</p>` : '') + `<dl>${fate ? `<dt>Plan</dt><dd>${esc(fate)}</dd>` : ''}${s.new ? '<dt>Zustand</dt><dd>kaputt</dd>' : ''}` +
+    `${(S.targets || []).includes(id) ? '<dt>Sammeln</dt><dd>Zielwaffe – nie verkaufen</dd>' : ''}${(S.never_sell || []).includes(id) ? '<dt>Sperre</dt><dd>nie verkaufen</dd>' : ''}${s.unvalued ? '<dt>Modell</dt><dd>Wirkung nicht bewertet</dd>' : ''}</dl>`;
+}
+
+function showTip(html, anchor, ev) {
+  const t = $('tip');
+  if (!html) { t.classList.remove('on'); return; }
+  t.innerHTML = html; t.classList.add('on');
+  const r = anchor.getBoundingClientRect(), tw = t.offsetWidth, th = t.offsetHeight;
+  let x = ev && ev.clientX != null ? ev.clientX + 16 : r.right + 8, y = ev && ev.clientY != null ? ev.clientY + 16 : r.top;
+  if (x + tw > innerWidth - 8) x = Math.max(8, (ev && ev.clientX != null ? ev.clientX : r.left) - tw - 16);
+  if (y + th > innerHeight - 8) y = Math.max(8, innerHeight - th - 8);
+  t.style.left = x + 'px'; t.style.top = y + 'px';
+}
+
+function tipFor(target, ev) {
+  const it = target.closest('.it'), lt = target.closest('.ltile'), mg = target.closest('.mg');
+  if (it) {
+    const V = viewOfBoard(it.closest('.board')), item = V && V.items.find(i => i.k === +it.dataset.k);
+    return showTip(item ? tipItem(item, V) : '', it, ev);
+  }
+  if (lt) return showTip(tipStash(lt.dataset.sid, lt.dataset.skey), lt, ev);
+  if (mg) return showTip(`<b>2× ${esc(nameOf(mg.dataset.mid))}</b> (${esc(rn(mg.dataset.mr))}) → ${esc(rn(nextR(mg.dataset.mr)))}<p class="mute">Beide müssen heil sein; kaputte erst reparieren.</p>`, mg, ev);
+  showTip('', target);
+}
+const viewOfBoard = b => { if (!b || !S || !S.views) return null; return b.dataset.view === 'Jetzt' ? S.views.jetzt : S.views.optimal || S.views.jetzt; };
+
+/* ---------- Korrekturen ---------- */
+function drawFix() {
+  const J = S.views && S.views.jetzt, src = (S.board && S.board.items) || [];
+  const rows = J ? J.items.filter(it => it.unsure || it.unknown || (src[it.k] || {}).corrected_from) : [];
+  const nu = rows.filter(it => it.unsure || it.unknown).length;
+  $('fixC').hidden = !rows.length;
+  $('fixHint').hidden = !nu;
+  setH('fixHint', nu ? `<p>⚠ ${nu} ${nu === 1 ? 'Item' : 'Items'} unsicher erkannt.</p><button type="button" class="btn small" data-open="fixC">Prüfen</button>` : '');
+  $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : rows.length ? 'Prüfe diese Items im Spiel und wähle bei Bedarf das richtige.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
+  const opts = sel => CAT.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.n)}</option>`).join('');
+  $('fix').innerHTML = rows.map(it => {
+    const lad = catOf(it.id).lad || Object.keys(RN);
+    return `<li data-k="${it.k}"><span><b>${esc(it.n)}</b><small>${esc(it.c.map(cn).join(' '))}${it.conf != null ? ' · ' + Math.round(it.conf * 100) + ' %' : ''}${it.unknown ? ' · unbekannt' : ''}</small></span>` +
+      `<select aria-label="Richtiges Item für ${esc(it.c.map(cn).join(' '))}" data-f="id">${opts(it.id)}</select>` +
+      `<select aria-label="Seltenheit" data-f="r">${lad.map(r => `<option value="${esc(r)}"${r === it.r ? ' selected' : ''}>${esc(rn(r))}</option>`).join('')}</select>` +
+      `<button type="button" class="btn small" data-act="fix">Übernehmen</button></li>`;
+  }).join('');
+}
+
+/* ---------- Einstellungen: vorne 4 (+ F9-Modus in der Leiste), Rest unter „Experte“ ---------- */
+const row = (label, ctrl, help, id) => `<div class="row"${id ? ` id="${id}"` : ''}><span>${label}</span>${ctrl}${help ? `<small>${help}</small>` : ''}</div>`;
+// Profile: Ein-Klick-Vorgaben fuer die Gewichte (Praeferenzen und Wichtigkeiten)
+const PRESETS = {
+  schaden: ['Schaden', {w_thrown: 0.5, w_speed: 0.3, w_util: 0.01, w_armor: 0.1, regen_window: 0.5, w_heal: 0.02, w_lifesteal: 0.5}],
+  balance: ['Ausgewogen', {w_thrown: 0.5, w_speed: 0.5, w_util: 0.03, w_armor: 0.25, regen_window: 1.0, w_heal: 0.05, w_lifesteal: 0.5}],
+  tank: ['Überleben', {w_thrown: 0.5, w_speed: 0.7, w_util: 0.06, w_armor: 1.0, regen_window: 2.0, w_heal: 0.2, w_lifesteal: 1.0}]};
+function presetNow() {
+  const w = S.weights || {};
+  return Object.keys(PRESETS).find(p => Object.entries(PRESETS[p][1]).every(([k, v]) => k in w && Math.abs(w[k] - v) < 1e-6));
+}
+function setFront() {
+  return '<div class="sec"><p class="snote" style="margin:0">Was F9 im Spiel tut, wählst du oben in der Leiste: <b>Automatisch umbauen</b> oder <b>Nur Anleitung</b>.</p></div>' +
+    setStyle() + setWeapons() + setPlus();
+}
+function setStyle() {
+  const cur = presetNow(), seg = Object.entries(PRESETS).map(([k, [t]]) =>
+    `<button type="button" data-preset="${k}" aria-pressed="${cur === k}">${t}</button>`).join('');
+  return `<div class="sec"><h3>Spielstil</h3><div class="seg" role="group" aria-label="Spielstil" id="presetSeg">${seg}</div>` +
+    `<p class="snote">${cur ? 'Worauf der Rechner beim Aufbau achtet. Jede Änderung rechnet neu.' : 'Eigene Werte (unter „Experte“). Ein Klick auf einen Spielstil ersetzt sie.'}</p></div>`;
+}
+function setWeapons() {
+  const m = S.weapon_mode || 'alle', b = (v, t) => `<button type="button" data-m="${v}" aria-pressed="${m === v}">${t}</button>`;
+  return `<div class="sec"><h3>Waffen</h3><div class="seg" role="group" aria-label="Waffenart" id="modeSeg">${b('fern', 'Fernkampf')}${b('nah', 'Nahkampf')}${b('alle', 'Alle')}</div>` +
+    '<p class="snote">Bei Fernkampf oder Nahkampf verkauft F9 die Waffen der anderen Art (Wurf-Items bleiben).</p></div>';
+}
+function setPlus() {
+  const W = S.werkbank;
+  if (!W) return '';
+  return `<div class="sec" id="sec-plus"><h3>Werkbank</h3><label class="chk"><input type="checkbox" data-wb="plus"${W.plus ? ' checked' : ''}> Werkbank-Upgrade im Spiel gekauft</label>` +
+    `<p class="snote">${W.plus ? 'An: Der Rechner wertet auch über Lila hinaus auf.' : `Aus: aufgewertet wird höchstens bis ${esc(rn(W.basis_max || 'Epic'))}, keine Fehlversuche darüber.`}</p>` +
+    (W.suggest_plus ? `<p class="snote" style="color:var(--gold)">Im Spiel hat ein Aufwerten über Lila schon geklappt (${esc(rn(W.ok_max))}). Haken setzen?</p>` : '') + '</div>';
+}
+function setSliders() {
+  return '<div class="sec"><h3>Spielstil im Detail</h3>' + Object.entries(S.tunable || {}).map(([k, [lo, hi]]) =>
+    `<label class="row"><span>${esc((SET_TXT[k] || [k])[0])}</span><output id="o_${k}">${num(S.weights[k], 2)}</output>` +
+    `<input type="range" min="${lo}" max="${hi}" step="${hi > 5 ? 0.5 : hi <= .2 ? 0.01 : 0.05}" value="${S.weights[k]}" data-w="${k}"><small>${esc((SET_TXT[k] || ['', ''])[1])}</small></label>`).join('') +
+    '<p class="snote">Jede Änderung startet die Rechnung neu.</p></div>';
+}
+function setBenchMax() {
+  const W = S.werkbank;
+  if (!W) return '<div class="sec" id="sec-bench"><h3>Werkbank-Grenze</h3><p class="snote">Die Grenze kennt der Rechner noch nicht. Aufwerten läuft automatisch.</p></div>';
+  const order = Array.isArray(W.order) && W.order.length ? W.order : ORDER;
+  const opt = v => `<option value="${esc(v)}"${W.max === v ? ' selected' : ''}>bis ${esc(rn(v))}</option>`;
+  return `<div class="sec lim" id="sec-bench"><h3>Werkbank-Grenze</h3><label>Höchste Stufe beim Aufwerten <select id="wbMax" data-wb="max"><option value=""${W.max == null ? ' selected' : ''}>Automatisch</option>${order.map(opt).join('')}</select></label>` +
+    `<small class="mute">Vom Spiel gelernt: <b>${W.learned ? esc(rn(W.learned)) : '–'}</b> · im Spiel bestätigt bis: <b>${W.ok_max ? esc(rn(W.ok_max)) : '–'}</b></small>` +
+    `<button type="button" class="btn small" data-wb="reset"${W.learned ? '' : ' disabled'} title="Die vom Spiel gelernte Grenze vergessen; beim nächsten Umbau probiert der Rechner wieder höher">Gelernte Grenze zurücksetzen</button></div>`;
+}
+function setLager() {
+  return `<div class="sec" id="sec-lager"><h3>Lager und Schrott</h3>` +
+    row('Lagerplätze', `<input type="number" id="cap" min="0" max="50" value="${S.lager_cap ?? 5}">`, 'Liest der Scan aus dem Spiel. Nur ändern, wenn der Wert nicht stimmt.') +
+    row('Schrott', `<input type="number" id="scrap" min="0" value="${S.scrap ?? ''}" placeholder="?">`, 'Liest der Scan aus dem Spiel. Eintragen, wenn er fehlt oder falsch ist; leer = wieder aus dem Spiel lesen.') +
+    row('Spieltag', `<input type="number" id="day" min="1" value="${esc(store.get('dd-day', '1'))}">`, 'Reparieren wird alle 8 Tage teurer (nur für die Anzeige im Lager).') + '</div>';
+}
+function setBuild() {
+  const H = S.holds || {}, au = S.auto || {};
+  return `<div class="sec" id="sec-build"><h3>Maus und Automatik</h3>` +
+    row('Halten beim Verkaufen (Sekunden)', `<input type="number" id="hSell" min="0.1" max="4" step="0.1" value="${H.sell ?? ''}">`, 'So wie im Spiel eingestellt, plus Reserve. Im Spiel 0,1 s einstellen macht F9 viel schneller.') +
+    row('Halten beim Reparieren (Sekunden)', `<input type="number" id="hRep" min="0.1" max="4" step="0.1" value="${H.repair ?? ''}">`, 'Wie lange die linke Maustaste fürs Reparieren gehalten wird.') +
+    row('Bei Änderungen selbst neu rechnen', `<button type="button" class="btn small" id="auto" aria-pressed="${!!au.on}"${au.available ? '' : ' disabled'}>${au.on ? 'An' : 'Aus'}</button>`,
+      au.available ? 'Prüft alle 2 s nur das Spielfenster und rechnet bei Änderungen neu.' + (au.status ? ' · ' + esc(au.status) : '') : 'Nur unter Windows mit laufendem Spiel verfügbar.') +
+    setScale() + '</div>';
+}
+function setScale() {
+  const sc = S.scale || {}, on = sc.mode === 'auto';
+  const res = sc.width ? `Spiel: ${sc.width}×${sc.height} (${esc(sc.aspect)})` + (on && sc.factor && sc.factor !== 1 ? `, Faktor ${num(sc.factor, 3)}` : '') : 'Auflösung unbekannt (Spiel nicht gefunden)';
+  return row('An andere Auflösung anpassen', `<button type="button" class="btn small" id="scale" aria-pressed="${on}">${on ? 'An' : 'Aus'}</button>`,
+    'Getestet ist nur 1920×1080. Eingeschaltet rechnet der Rechner das Spielbild anderer Auflösungen auf 1920×1080 um und die Mausziele zurück. ' +
+    'Bei 16:9 (z. B. 2560×1440) an umgerechneten Bildern erprobt, bei 16:10 und 21:9 ungetestet. · ' + res + (sc.warning ? ' · ' + esc(sc.warning) : ''));
+}
+function setCoop() {
+  const c = S.coop || {}, m = c.mode || 'aus', on = m !== 'aus';
+  return '<div class="sec"><h3>Zu zweit (experimentell)</h3>' +
+    row('Koop', `<button type="button" class="btn small" id="coopOn" aria-pressed="${on}">${on ? 'An' : 'Aus'}</button>`,
+      '<span class="xp">Experimentell, im Spiel noch nicht getestet.</span> Aus (Standard): wie im Einzelspiel. ' +
+      'An: Der Scan sucht zwei Rucksäcke (blau | grün); gilt ab dem nächsten Scan (F8).') +
+    (on ? row('Grenze in der Mitte erzwingen', `<input type="checkbox" id="coopMid"${m === 'an' ? ' checked' : ''}>`, 'Falls der Scan die Koop-Ansicht nicht erkennt: P1 links, P2 rechts der Rahmenmitte.') +
+      row('Synergien über die Grenze', `<input type="checkbox" id="coopCross"${c.cross !== false ? ' checked' : ''}>`, 'Wie die Spieleinstellung: Verstärker wirken auch auf Items im anderen Rucksack. Standard an.') +
+      '<p class="snote">Jeder Spieler hat eigene Hände (2 + Roboterarme); Erweiterungen bleiben in der eigenen Hälfte, Items dürfen wechseln. ' +
+      'F9 baut das ganze Feld um. Dafür muss der Spieler, an dessen PC F9 läuft, dran sein; „Bestätigen &amp; wechseln“ drückt ihr selbst.</p>' : '') + '</div>';
+}
+function setReset() {
+  return '<div class="sec"><h3>Zurücksetzen</h3><p class="snote">Vergisst Rucksack, Lager, Plan und Korrekturen. Einstellungen bleiben.</p>' +
+    '<button type="button" class="btn small" id="reset">Alles zurücksetzen …</button></div>';
+}
+function setExpert() {
+  const open = store.get('dd-expert-open', '0') === '1';
+  return `<details class="sec xpert" id="expert"${open ? ' open' : ''}><summary><h3>Experte</h3><small>Feineinstellungen. Die Standards passen meistens.</small></summary>` +
+    setSliders() + setBenchMax() + setLager() + setBuild() + setCoop() + setReset() + '</details>';
+}
+
+/* ---------- Meine Items: je Item genau ein Zustand (Server /item_state haelt die Listen ausschliesslich) ---------- */
+const ST_TXT = {auto: ['Automatisch', 'Der Rechner entscheidet nach Plan und freiem Lagerplatz.'],
+  sell: ['Verkaufen', 'Wird nie eingeplant und beim Umbau verkauft.'],
+  keep: ['Behalten', 'Wird nie verkauft und bleibt im Lager, wenn es nicht in den Rucksack kommt.'],
+  collect: ['★ Sammeln', 'Alle Exemplare behalten, gleiche zusammenführen, zuerst Lagerplatz.']};
+const EX_FIX = 'Rucksäcke, Charakter-Items und Fähigkeiten plant der Rechner immer ein.';
+const PRIO_TXT = 'Wird immer behalten (wichtiges Item, z. B. Roboterarm).';
+const EX_GROUPS = [['wpn', 'Waffen'], ['shoe', 'Schuhe'], ['rest', 'Alle anderen Items'], ['fix', 'Fest im Rucksack (Rucksäcke, Charakter-Items, Fähigkeiten)']];
+const exAllowed = c => !c.id.startsWith('Backpack_') && !(c.tags || []).some(t => t === 'CharacterItem' || t === 'Ability');
+const exGroupOf = c => (c.tags || []).includes('Weapon') ? 'wpn' : (c.tags || []).includes('Footwear') ? 'shoe' : 'rest';
+function exModeOff(c) {            // Waffe der abgeschalteten Art (Waffenart-Einstellung): wird nicht eingeplant
+  const t = c.tags || [], wm = S.weapon_mode;
+  if ((wm !== 'nah' && wm !== 'fern') || !t.includes('Weapon')) return false;
+  const cls = t.includes('Ranged') ? 'fern' : t.includes('Melee') || t.includes('ProxyWeapon_Melee') ? 'nah' : null;
+  return !!cls && cls !== wm;
+}
+/* ---------- Item-Lexikon (GET /lexicon): Kachel antippen = Karte mit Zustand, Wirkung, Form, Preisen ---------- */
+let LEX = null, LEXK = {}, lexErr = false, lexQ = '', lexF = 'all', lexOpen = null, lexRung = 0;
+let lexShow = store.get('dd-items-show', 'changed');          // 'changed' = nur Abweichungen von Automatisch
+const LEX_SHORT = {fern: 'Fern', nah: 'Nah', wpn: 'Waffe', thrown: 'Wurf', buff: 'Verst.', shoe: 'Schuh', armor: 'Rüstung',
+  food: 'Essen', heal: 'Heilung', hand: 'Hand', bag: 'Rucksack', char: 'Figur', ability: 'Fähigk.', misc: 'Sonst.'};
+const LEX_FILTERS = [['all', 'Alle', null], ['wpn', 'Waffen', ['fern', 'nah', 'wpn']], ['buff', 'Verstärker', ['buff']],
+  ['thrown', 'Wurf-Items', ['thrown']], ['shoe', 'Schuhe', ['shoe']], ['armor', 'Rüstung', ['armor']],
+  ['food', 'Essen & Heilung', ['food', 'heal']], ['fix', 'Rucksäcke & Figur', ['bag', 'char', 'ability']], ['misc', 'Sonstige', ['hand', 'misc']]];
+const lexOf = id => (LEX && LEX[id]) || null;
+const exFixed = c => { const e = lexOf(c.id); return e ? !e.excludable : !exAllowed(c); };
+const isPrio = id => !!(lexOf(id) || {}).prio;
+function itemState(id) {           // wirksamer Zustand; alte Kombinationen: Sammeln > Behalten > Verkaufen
+  return (S.targets || []).includes(id) ? 'collect' : (S.never_sell || []).includes(id) ? 'keep' : (S.excluded || []).includes(id) ? 'sell' : 'auto';
+}
+function stateOpts(c) {            // erlaubte Zustaende je Item, null = fest (kein Schalter)
+  if (isPrio(c.id)) return null;
+  if (exFixed(c)) return c.id.startsWith('Backpack_') ? ['auto', 'keep'] : null;
+  return (c.tags || []).includes('Weapon') ? ['auto', 'sell', 'keep', 'collect'] : ['auto', 'sell', 'keep'];
+}
+const changed = c => !isPrio(c.id) && itemState(c.id) !== 'auto';
+function lexMatch(c) {
+  const e = lexOf(c.id), q = lexQ.trim().toLowerCase(), f = LEX_FILTERS.find(x => x[0] === lexF);
+  if (lexShow === 'changed' && !changed(c)) return false;
+  if (q && !(c.n.toLowerCase().includes(q) || c.id.toLowerCase().includes(q) || (e && e.en.toLowerCase().includes(q)))) return false;
+  return !f || !f[2] || (!!e && e.kinds.some(k => f[2].includes(k)));
+}
+function shapeSvg(cells, marks, px, cls, maxW) {   // Zellraster als SVG; Markierungen gestrichelt darunter
+  const pts = cells.concat(marks || []), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0 + 1, h = Math.max(...ys) - y0 + 1;
+  const s = maxW ? Math.max(8, Math.min(px, Math.floor(maxW / Math.max(w, h)))) : px;
+  const r = (p, c) => `<rect class="${c}" x="${p[0] - x0 + .08}" y="${p[1] - y0 + .08}" width=".84" height=".84" rx=".12"/>`;
+  return `<svg class="${cls}" viewBox="0 0 ${w} ${h}" width="${w * s}" height="${h * s}" aria-hidden="true">` +
+    (marks || []).map(p => r(p, 'mk')).join('') + cells.map(p => r(p, 'ce')).join('') + '</svg>';
+}
+function stateCtl(c, st, opts) {
+  if (!opts) return `<span class="xsw xfix" title="${esc(isPrio(c.id) ? PRIO_TXT : EX_FIX)}">${isPrio(c.id) ? 'Immer behalten' : 'fest'}</span>`;
+  return `<select class="xsel" data-st="${esc(c.id)}" aria-label="${esc(c.n)}: was der Rechner damit macht" title="${esc(ST_TXT[st][1])}">` +
+    opts.map(s => `<option value="${s}"${s === st ? ' selected' : ''}>${ST_TXT[s][0]}</option>`).join('') + '</select>';
+}
+function exTile(c) {
+  const e = lexOf(c.id), opts = stateOpts(c), st = itemState(c.id), mode = st !== 'sell' && exModeOff(c);
+  const cls = st === 'sell' ? ' xoff' : st === 'collect' ? ' xtg' : st === 'keep' || isPrio(c.id) ? ' xkeep' : '';
+  const pic = badIcon.has(c.id) ? `<span class="xph" aria-hidden="true">${esc(c.n.slice(0, 2))}</span>` : icon(c.id, '');
+  const chip = isPrio(c.id) ? '<span class="xchip prio">Prio</span>' : mode ? '<span class="xchip mode">Waffenart aus</span>' : '';
+  const meta = e ? `<span class="xmeta">${shapeSvg(e.cells, null, 5, 'xshape')}<span>${e.size[0]}×${e.size[1]}</span>` +
+    `<span class="xkind">${esc(LEX_SHORT[e.kinds[0]] || '')}</span></span>` : '';
+  const first = e && e.ladder.length ? e.ladder[0].d.replace(/\s+/g, ' ') : '';
+  const tip = e ? `${c.n}${first ? ': ' + (first.length > 160 ? first.slice(0, 159) + '…' : first) : ''} – antippen: Lexikon` : 'Lexikon lädt …';
+  return `<li class="xt${cls}${mode ? ' xmode' : ''}">` +
+    `<button type="button" class="xinfo" data-lex="${esc(c.id)}" aria-haspopup="dialog" title="${esc(tip)}"${e ? '' : ' disabled'}>` +
+    `${pic}${chip}<span class="xn">${esc(c.n)}</span>${meta}<span class="sr">, Lexikon öffnen</span></button>${stateCtl(c, st, opts)}</li>`;
+}
+function exGroup(key, title, list, all, filt) {
+  const n = all.filter(c => itemState(c.id) === 'sell').length, cnt = filt ? `${list.length} von ${all.length}` : all.length;
+  const tail = key === 'fix' ? '<span class="xcnt">immer eingeplant</span>' : `<span class="xcnt${n ? ' on' : ''}">${n ? n + '× Verkaufen' : ''}</span>` +
+    (n ? `<button type="button" class="xall" data-exall="${key}" aria-label="${esc(title)}: Verkaufen bei allen aufheben">Verkaufen aufheben</button>` : '');
+  const head = `<span class="xhead"><h4>${esc(title)} <span class="mute">(${cnt})</span></h4>${tail}</span>`;
+  const grid = `<ul class="xgrid" aria-label="${esc(title)}">${list.map(exTile).join('')}</ul>`;
+  if (key === 'wpn' || key === 'shoe') return `<div class="xgrp">${head}${grid}</div>`;
+  const id = key === 'rest' ? 'exRest' : 'exFix', open = filt || store.get(key === 'rest' ? 'dd-ex-open' : 'dd-exfix-open', '0') === '1';
+  return `<details class="xgrp" id="${id}"${open ? ' open' : ''}><summary>${head}</summary>${grid}</details>`;
+}
+function exLists() {
+  const groups = {wpn: [], shoe: [], rest: [], fix: []};
+  CAT.forEach(c => groups[exFixed(c) ? 'fix' : exGroupOf(c)].push(c));
+  return groups;
+}
+function exGroupsHtml() {
+  const groups = exLists(), filt = !!lexQ.trim() || lexF !== 'all' || lexShow === 'changed';
+  const html = EX_GROUPS.map(([k, t]) => { const list = groups[k].filter(lexMatch); return list.length ? exGroup(k, t, list, groups[k], filt) : ''; }).join('');
+  if (html) return html;
+  return lexShow === 'changed' && !lexQ.trim() && lexF === 'all'
+    ? '<p class="lxnone" role="status">Alle Items stehen auf Automatisch. <button type="button" class="xall" data-show="all">Alle Items zeigen</button></p>'
+    : '<p class="lxnone" role="status">Kein Item gefunden. <button type="button" class="xall" data-lxreset>Suche und Filter zurücksetzen</button></p>';
+}
+function itemSummary() {
+  const n = s => CAT.filter(c => !isPrio(c.id) && itemState(c.id) === s).length;
+  const parts = [['collect', 'sammeln'], ['keep', 'behalten'], ['sell', 'verkaufen']].map(([s, t]) => n(s) ? `${n(s)} ${t}` : '').filter(Boolean);
+  return parts.length ? parts.join(' · ') + ' · alle anderen automatisch' : 'Alle Items automatisch';
+}
+function lexBar() {
+  const note = lexErr ? '<p class="twarn" role="status">Lexikon nicht geladen – Seite neu laden.</p>' : LEX ? '' : '<p class="mute xintro" role="status">Lexikon lädt …</p>';
+  const nch = CAT.filter(changed).length, sb = (v, t) => `<button type="button" data-show="${v}" aria-pressed="${lexShow === v}">${t}</button>`;
+  return `<div class="lxbar"><div class="seg" role="group" aria-label="Welche Items zeigen" id="showSeg">${sb('changed', `Geänderte (${nch})`)}${sb('all', `Alle Items (${CAT.length})`)}</div>` +
+    `<input type="search" class="tsearch" id="lexSearch" value="${esc(lexQ)}" placeholder="Item suchen (Name) …" aria-label="Items nach Name durchsuchen" autocomplete="off">` +
+    `<div class="lxfilt" role="group" aria-label="Nach Art filtern">${LEX_FILTERS.map(([k, t]) => `<button type="button" data-lxf="${k}" aria-pressed="${k === lexF}">${esc(t)}</button>`).join('')}</div></div>${note}`;
+}
+function setItems() {
+  const head = '<div class="sec" id="sec-items"><h3>Meine Items</h3>';
+  if (!CAT.length) return head + '<p class="mute xintro">Item-Liste lädt …</p></div>';
+  return head + '<p class="mute xintro">Je Item ein Zustand: Automatisch (Standard), Verkaufen, Behalten oder ★ Sammeln (nur Waffen). Bild antippen: Lexikon mit Wirkung, Form und Preisen.</p>' +
+    `<p class="isum" id="itemSum">${esc(itemSummary())}</p>` +
+    (S.target_warning ? `<p class="twarn">⚠ ${esc(S.target_warning)}</p>` : '') +
+    lexBar() + `<div id="lexGroups">${exGroupsHtml()}</div></div>`;
+}
+function lexState(e) {
+  const c = {id: e.id, n: e.n, tags: catOf(e.id).tags || (e.weapon ? ['Weapon'] : [])}, opts = stateOpts(c), st = itemState(e.id);
+  if (!opts) return `<div class="lxstate"><p class="mute">${esc(isPrio(e.id) ? PRIO_TXT : EX_FIX)}</p></div>`;
+  const mode = exModeOff(c) ? (st === 'collect' ? ' Die Waffenart ist aus: wird gesammelt, aber nicht ausgerüstet.' : st === 'sell' ? '' : ' Die Waffenart ist aus: wird nicht eingeplant.') : '';
+  const b = s => `<button type="button" data-lxst="${s}" data-id="${esc(e.id)}" aria-pressed="${st === s}">${ST_TXT[s][0]}</button>`;
+  return `<div class="lxstate"><h3 class="lxh">Was der Rechner damit macht</h3><div class="seg wrap" role="group" aria-label="Zustand für ${esc(e.n)}">${opts.map(b).join('')}</div>` +
+    `<p class="lxnote mute">${esc(ST_TXT[st][1] + mode)}</p></div>`;
+}
+function lexShape(e) {
+  const rung = e.ladder[Math.min(lexRung, e.ladder.length - 1)] || {marks: []}, marks = rung.marks || [];
+  const diff = new Set(e.ladder.map(r => JSON.stringify(r.marks))).size > 1;
+  const seg = diff ? `<div class="lxseg" role="group" aria-label="Markierung bei Stufe">${e.ladder.map((r, i) =>
+    `<button type="button" data-lxrung="${i}" aria-pressed="${r === rung}">${esc(rn(r.r))}</button>`).join('')}</div>` : '';
+  const leg = ['<span><span class="lg ce"></span>Item-Felder</span>'];
+  if (marks.length) leg.push('<span><span class="lg mk"></span>markierte Felder: der Effekt wirkt auf Items dort</span>');
+  else if (!e.marks_note) leg.push('<span>Markiert keine Felder.</span>');
+  if (e.marks_note) leg.push(`<span>${esc(e.marks_note)}</span>`);
+  if (e.plan_cells) leg.push(`<span>Der Rechner plant mit der im Spiel beobachteten Form: ${e.plan_cells.length} Felder.</span>`);
+  return `<h3 class="lxh">Form und Markierung</h3>${seg}<div class="lxform">${shapeSvg(e.cells, marks, 30, 'lxbig', 260)}` +
+    `<p class="lxleg">${leg.join('')}</p></div>`;
+}
+function lexLadder(e) {
+  const bag = e.kinds.includes('bag');
+  const pr = v => v == null ? '<abbr title="noch nicht ermittelt (NEEDS_REVIEW)">?</abbr>' : num(v, 0);
+  const rows = e.ladder.map(r => `<li style="--rc:${RC[r.r] || '#888'}"><span class="lxr">${esc(rn(r.r))}</span>` +
+    `<span class="lxd">${esc(r.d || (bag ? `Rucksack-Erweiterung mit ${e.cells.length} Feldern.` : 'Kein Spieltext.'))}` +
+    (r.stats.length ? `<span class="lxst">${r.stats.map(([k, v]) => `${esc(k)} <b>${esc(v)}</b>`).join(' · ')}</span>` : '') + '</span>' +
+    `<span class="lxp">Verkauf ${pr(r.sell)}${bag ? '' : ` · kaputt ${pr(r.sell_broken)}<br>Reparatur ${pr(r.repair)}`}</span></li>`).join('');
+  return `<h3 class="lxh">Stufen und Wirkung</h3><ol class="lxlad">${rows}</ol>` +
+    '<p class="lxnote mute">Schrott-Grundwerte aus den Spieldaten (Tag 1–8; Reparatur wird alle 8 Tage teurer). ? = noch nicht ermittelt.</p>';
+}
+function lexCard(e) {
+  const pic = badIcon.has(e.id) ? `<span class="xph" aria-hidden="true">${esc(e.n.slice(0, 2))}</span>` : icon(e.id, e.n);
+  const sub = [e.en, `Größe ${e.size[0]}×${e.size[1]} (${e.cells.length} ${e.cells.length === 1 ? 'Feld' : 'Felder'})`, e.hands ? `braucht ${num(e.hands, 1)} ${e.hands === 1 ? 'Hand' : 'Hände'}` : ''];
+  return `<div class="lxin"><div class="lxhead"><span class="lxpic">${pic}</span><div class="lxtitle"><h2 id="lexH">${esc(e.n)}</h2>` +
+    `<p class="mute">${esc(sub.filter(Boolean).join(' · '))}</p><p class="lxchips">${e.kinds.map(k => `<span class="lxk">${esc(LEXK[k] || k)}</span>`).join('')}` +
+    `${e.tags.map(t => `<span class="lxt">${esc(t)}</span>`).join('')}</p></div><button type="button" class="btn small" data-lxclose>Schließen</button></div>` +
+    lexState(e) + lexShape(e) + lexLadder(e) + (e.flavour ? `<p class="lxflav">${esc(e.flavour)}</p>` : '') + '</div>';
+}
+function drawLexCard(focusSel) {
+  const e = lexOf(lexOpen), d = $('lexDlg'); if (!e) return;
+  d.innerHTML = lexCard(e);
+  const f = focusSel && d.querySelector(focusSel); if (f) f.focus();
+}
+function openLex(id) {
+  if (!lexOf(id)) return;
+  lexOpen = id; lexRung = 0; drawLexCard();
+  const d = $('lexDlg'); if (!d.open) d.showModal();
+  d.querySelector('[data-lxclose]').focus();
+}
+function onLexClick(e) {
+  const t = e.target, d = $('lexDlg');
+  if (t === d || t.closest('[data-lxclose]')) return d.close();          // Klick auf den Hintergrund schliesst auch
+  const rg = t.closest('[data-lxrung]');
+  if (rg) { lexRung = +rg.dataset.lxrung; return drawLexCard(`[data-lxrung="${lexRung}"]`); }
+  const b = t.closest('[data-lxst]'); if (!b || b.getAttribute('aria-pressed') === 'true') return;
+  const st = b.dataset.lxst;
+  return post('/item_state', {id: b.dataset.id, state: st}, b).then(() => drawLexCard(`[data-lxst="${st}"]`));
+}
+function onLexFilter(t) {
+  if (t.closest('[data-lxreset]')) { lexQ = ''; lexF = 'all'; drawSettings(true); $('lexSearch').focus(); return; }
+  if (t.dataset.show) { lexShow = t.dataset.show; store.set('dd-items-show', lexShow); drawSettings(true); refocusEx(`[data-show="${lexShow}"]`); return; }
+  lexF = t.dataset.lxf;
+  document.querySelectorAll('[data-lxf]').forEach(b => b.setAttribute('aria-pressed', String(b === t)));
+  $('lexGroups').innerHTML = exGroupsHtml();
+}
+function refocusEx(sel) { const b = document.querySelector(sel); if (b) b.focus({preventScroll: true}); return !!b; }
+async function exAllOn(key) {      // nacheinander, weil post() parallele Aufrufe verwirft
+  for (const c of exLists()[key] || []) if (itemState(c.id) === 'sell') await post('/item_state', {id: c.id, state: 'auto'});
+  refocusEx('#lexSearch');
+}
+const FOCUS_KEYS = ['data-wb', 'data-preset', 'data-m', 'data-show', 'data-lxf', 'data-exall', 'data-lex'];
+function focusKey(el) {           // Fokus ueber das Neuzeichnen retten (Tastatur)
+  if (!el || !$('setBody').contains(el)) return null;
+  if (el.id) return '#' + CSS.escape(el.id);
+  const a = FOCUS_KEYS.find(k => el.hasAttribute(k));
+  return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
+}
+function drawSettings(force) {
+  if (!S || (!$('drawer').classList.contains('open') && !force)) return;
+  const act = document.activeElement;
+  if ($('drawer').contains(act) && act.matches('select,input[type=number],input[type=search],input[type=text],input[type=range]')) return;
+  const fk = focusKey(act), top = $('setBody').scrollTop;
+  $('setBody').innerHTML = setFront() + setItems() + setExpert();
+  $('setBody').scrollTop = top;
+  if (fk) refocusEx(fk);
+}
+function openSettings(focusId) {
+  $('drawer').classList.add('open'); $('openSet').setAttribute('aria-expanded', 'true');
+  drawSettings(true);
+  const f = focusId && $(focusId), d = f && f.closest('details');
+  if (d) d.open = true;
+  if (f) f.scrollIntoView({block: 'start'});
+  ((f && f.querySelector('input,select,button')) || $('closeSet')).focus();
+}
+function closeSettings() { $('drawer').classList.remove('open'); $('openSet').setAttribute('aria-expanded', 'false'); $('openSet').focus(); }
+
+/* ---------- Netz ---------- */
+async function post(path, body, btn) {
+  if (busyPost && path !== '/stop') return;
+  busyPost = true; if (btn) { btn.classList.add('busy'); btn.disabled = true; }
+  try {
+    const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Unbekannter Fehler');
+    apply(data, true);
+  } catch (e) {
+    errUntil = Date.now() + 8000; $('stat').classList.remove('quiet');
+    $('status').textContent = 'Das hat nicht geklappt: ' + e.message;
+    $('status').className = 'err-t';
+  } finally {
+    busyPost = false; if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
+  }
+}
+
+function draw() {
+  $('stage').classList.toggle('nob', !(S && S.views));     // ohne Scan: nur Fuehrung, keine leeren Felder
+  drawBags(); drawResult(); drawCompare(); drawLager(); drawBench(); drawScore(); drawWeapons(); drawSteps(); drawLive(); drawBuilds();
+  if (hover === null) $('info').innerHTML = !S || !S.views ? '' : view !== 'jetzt' && !S.views.optimal
+    ? '<b>Der Plan wird gerechnet</b> – bis dahin siehst du die jetzige Anordnung.' : 'Fahre über ein Item: Werte, Beschreibung und Verbindungen. Was darauf wirkt, glitzert golden, worauf es wirkt, grün.';
+}
+
+function apply(st, force) {
+  const rk = s => s.run ? [s.run.active, s.run.phase, s.run.step, s.run.total, s.run.done, (s.run.devs || []).length] : null;
+  const lk = s => s ? String(s.sweep) + String(s.status) + JSON.stringify([s.build ? [s.build.active, s.build.attempt, s.build.i, s.build.n] : null,
+    rk(s), s.plan_only, s.preview ? [s.preview.id, s.preview.stale] : null]) : '';
+  const liveKey = lk(S);
+  S = st;
+  drawStatus(); trackScore(); drawMode(); drawRun(); drawSetup(); drawTips(); drawScaleBan();
+  if (!st.views) drawBags();                                 // Leerzustand: Haken der drei Schritte live
+  if (st.rev !== lastRev || force) { lastRev = st.rev; draw(); drawFix(); drawSettings(); }
+  else if (liveKey !== lk(st)) { drawLive(); drawBags(); drawSteps(); drawLager(); }
+  else drawScore();
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/state', {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    apply(await r.json());
+  } catch (e) {
+    errUntil = Date.now() + 8000; $('stat').classList.remove('quiet');
+    $('status').textContent = 'Rechner nicht erreichbar. Läuft die App noch? Sonst neu starten.';
+    $('status').className = 'err-t';
+  }
+}
+
+/* ---------- Ereignisse ---------- */
+function setView(v) { view = v; store.set('dd-live-view', v); hover = null; showTip('', document.body); draw(); }
+$('viewSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); });
+$('all').addEventListener('change', drawBags);
+$('scan').addEventListener('click', e => post('/scan', {sweep: true}, e.currentTarget));   // wie F8: Lager ganz durchscrollen
+$('build').addEventListener('click', e => post('/build', {}, e.currentTarget));   // „Nur planen“: Server zeigt nur die Liste
+$('f9Mode').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (b.dataset.m === 'plan') !== !!(S && S.plan_only)) post('/plan_only', {on: b.dataset.m === 'plan'}, b); });
+document.addEventListener('click', onRunAct);
+document.addEventListener('click', onDocClick);
+$('setup').addEventListener('click', onSetup);
+$('steps').addEventListener('change', onPlanCheck);
+$('stop').addEventListener('click', () => post('/stop'));
+$('openSet').addEventListener('click', () => ($('drawer').classList.contains('open') ? closeSettings() : openSettings()));
+$('closeSet').addEventListener('click', closeSettings);
+$('btab').addEventListener('click', () => { store.set('dd-wb-open', store.get('dd-wb-open', '0') === '1' ? '0' : '1'); drawBench(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lexDlg').open) { showTip('', document.body); if ($('drawer').classList.contains('open')) closeSettings(); } });
+
+function onBench(e) {
+  const t = e.target;
+  if (t.dataset && t.dataset.wb === 'plus' && e.type === 'change') post('/werkbank', {plus: t.checked});
+  if (t.dataset && t.dataset.wb === 'max' && e.type === 'change') post('/werkbank', {max: t.value || null, reset_learned: false});
+  const b = t.closest && t.closest('button[data-wb=reset]');
+  if (b && e.type === 'click') post('/werkbank', {max: S.werkbank ? S.werkbank.max : null, reset_learned: true}, b);
+}
+['click', 'change'].forEach(ev => { $('benchP').addEventListener(ev, onBench); $('setBody').addEventListener(ev, onBench); });
+
+function onLagerAct(e) {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;                                            // [data-open] faengt onDocClick
+  const a = b.dataset.act;
+  if (a === 'keep' || a === 'unkeep') {
+    a === 'keep' ? keepOnce.add(b.dataset.key) : keepOnce.delete(b.dataset.key);
+    store.set('dd-keep', JSON.stringify([...keepOnce]));
+    post('/keep', {key: b.dataset.key, on: a === 'keep'});   // F9 beachtet das beim Verkaufen
+    draw();
+  } else post('/item_state', {id: b.dataset.id, state: a === 'never' ? 'keep' : 'auto'});   // never | unnever | untarget
+}
+$('lager').addEventListener('click', onLagerAct);
+$('bsave').addEventListener('submit', saveBuild);
+$('bWhich').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { buildWhich = b.dataset.w; drawBuilds(); } });
+$('blist').addEventListener('click', e => { const b = e.target.closest('button[data-bact]'); if (b) toggleBuild(b.closest('li').dataset.bid); });
+loadBuilds();
+
+function onSetClick(e) {
+  const t = e.target, m = t.closest('#modeSeg button'), pr = t.closest('#presetSeg button');
+  if (pr && PRESETS[pr.dataset.preset]) return post('/settings', PRESETS[pr.dataset.preset][1], pr);
+  if (t.id === 'coopOn') return post('/coop', {mode: (S.coop || {}).mode && S.coop.mode !== 'aus' ? 'aus' : 'auto'}, t);
+  if (t.id === 'coopMid') return post('/coop', {mode: t.checked ? 'an' : 'auto'}, t);
+  if (t.id === 'coopCross') return post('/coop', {cross: t.checked}, t);
+  if (m && m.dataset.m !== S.weapon_mode) {
+    if (m.dataset.m !== 'alle' && !confirm(`${m.textContent} planen? Waffen der anderen Art werden bei F9 verkauft (Wurf-Items bleiben).`)) return;
+    return post('/mode', {mode: m.dataset.m});
+  }
+  if (t.id === 'auto') return post('/auto', {on: !(S.auto && S.auto.on)}, t);
+  if (t.id === 'scale') return post('/scale', {mode: S.scale && S.scale.mode === 'auto' ? 'aus' : 'auto'}, t);
+  const lx = t.closest('[data-lex]'), lf = t.closest('[data-lxf],[data-lxreset]');
+  if (lx) return openLex(lx.dataset.lex);
+  if (lf) return onLexFilter(lf);
+  const xa = t.closest('[data-exall]');
+  if (xa) { e.preventDefault(); return exAllOn(xa.dataset.exall); }   // in <summary>: nicht auf-/zuklappen
+  if (t.closest('[data-show]')) return onLexFilter(t.closest('[data-show]'));
+  if (t.id === 'reset' && confirm('Alles Erkannte vergessen (Rucksack, Lager, Plan) und neu beginnen?')) {
+    keepOnce = new Set(); store.set('dd-keep', '[]');
+    post('/reset', {}, t);
+  }
+}
+function onSetChange(e) {
+  const t = e.target, k = t.dataset.w;
+  if (k) return post('/settings', {[k]: Number(t.value)});
+  if (t.id === 'hSell' || t.id === 'hRep') return post('/holds', {sell: parseFloat($('hSell').value), repair: parseFloat($('hRep').value)});
+  if (t.id === 'cap') return post('/lager', {cap: Math.max(0, Math.min(50, parseInt(t.value, 10) || 0))});
+  if (t.id === 'scrap') { const n = parseInt(t.value, 10); return post('/scrap', {n: Number.isFinite(n) && n >= 0 ? n : null}); }
+  if (t.id === 'day') { store.set('dd-day', String(Math.max(1, parseInt(t.value, 10) || 1))); drawLager(); }
+  if (t.dataset.st) {                                         // Meine Items: ein Zustand je Item
+    const id = t.dataset.st; t.blur();
+    return post('/item_state', {id, state: t.value}).then(() => refocusEx(`[data-st="${CSS.escape(id)}"]`));
+  }
+}
+$('setBody').addEventListener('click', onSetClick);
+$('setBody').addEventListener('change', onSetChange);
+$('setBody').addEventListener('toggle', e => {
+  if (e.target.id === 'expert') return store.set('dd-expert-open', e.target.open ? '1' : '0');
+  if (lexQ.trim() || lexF !== 'all') return;                    // beim Suchen aufgeklappt: Zustand nicht merken
+  const k = {exRest: 'dd-ex-open', exFix: 'dd-exfix-open'}[e.target.id]; if (k) store.set(k, e.target.open ? '1' : '0');
+}, true);
+$('setBody').addEventListener('input', e => {
+  if (e.target.id === 'lexSearch') { lexQ = e.target.value; $('lexGroups').innerHTML = exGroupsHtml(); return; }
+  const k = e.target.dataset.w; if (k) $('o_' + k).textContent = num(e.target.value, 2);
+});
+
+function setHover(k) { if (k !== hover) { hover = k; drawBags(); } }
+document.addEventListener('pointerover', e => {
+  if (!S || !S.views) return;
+  const it = e.target.closest('.board .it');
+  setHover(it ? +it.dataset.k : null);
+  tipFor(e.target, e);
+});
+document.addEventListener('pointermove', e => { if ($('tip').classList.contains('on') && e.target.closest('.it,.ltile,.mg')) tipFor(e.target, e); });
+document.addEventListener('focusin', e => {
+  const it = e.target.closest('.board .it, .ltile');
+  if (!it) { showTip('', document.body); return; }
+  tipFor(it);
+  if (it.classList.contains('it') && +it.dataset.k !== hover) {
+    const b = it.closest('.board').dataset.view; setHover(+it.dataset.k);
+    const n = document.querySelector(`.board[data-view="${b}"] .it[data-k="${hover}"]`); if (n) { n.focus({preventScroll: true}); tipFor(n); }
+  }
+});
+document.addEventListener('error', e => { const img = e.target; if (img.tagName === 'IMG' && img.dataset.id && !badIcon.has(img.dataset.id)) { badIcon.add(img.dataset.id); draw(); drawSettings(); } }, true);
+$('fix').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act=fix]'); if (!b || !S || !S.board) return;
+  const li = b.closest('li'), k = +li.dataset.k;
+  const id = li.querySelector('[data-f=id]').value, r = li.querySelector('[data-f=r]').value;
+  const items = S.board.items.map((it, i) => i === k ? {...it, id, r, unsure: false, corrected_from: it.corrected_from || it.id} : it);
+  post('/board', {...S.board, items}, b);
+});
+
+$('lexDlg').addEventListener('click', onLexClick);
+$('lexDlg').addEventListener('close', () => { const id = lexOpen; lexOpen = null; if (id) refocusEx(`[data-lex="${CSS.escape(id)}"]`); });
+fetch('/lexicon').then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+  .then(L => { LEX = Object.fromEntries((L.items || []).map(e => [e.id, e])); LEXK = L.kinds || {}; drawSettings(); })
+  .catch(() => { lexErr = true; drawSettings(); });
+fetch('/catalog').then(r => r.json()).then(c => { CAT = c; if (S) { drawFix(); drawSettings(); draw(); } }).catch(() => { $('fixNote').textContent = 'Item-Liste nicht geladen – Seite neu laden.'; });
+poll();
+setInterval(poll, 1000);
+}
+</script>
+</body>
+</html>

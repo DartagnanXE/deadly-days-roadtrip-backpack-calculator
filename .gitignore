@@ -1,0 +1,37 @@
+# Rucksack-Rechner – was NIE in ein öffentliches Repository gehört
+
+# Spieldaten (Item-Daten, -Texte, -Bilder): liest der Rechner beim Spieler aus dessen Spielinstallation
+daten/spiel/
+daten/icons/
+daten/items.json
+daten/data.json
+daten/fd_values.json
+daten/weapons.json
+daten/selectors.json
+prototyp/
+
+# Persönliche Laufzeitdaten
+daten/einstellungen.json
+daten/werkbank.json
+daten/nie_verkaufen.json
+daten/anbau_verboten.json
+daten/zielwaffen.json
+daten/items_aus.json
+daten/spielort.json
+daten/builds/
+logs/
+analyse/
+
+# Testbilder und Messungen aus echten Spielsitzungen (Bildschirmaufnahmen)
+tests/data/
+tests/out/
+
+# Gebautes
+build/
+dist/
+rechner/bin/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.tmp
