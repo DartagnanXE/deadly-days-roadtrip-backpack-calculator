@@ -93,6 +93,7 @@ ST_IDLE = 'Bereit. Im Spiel das Inventar öffnen und F8 drücken.'
 ITEM_STATES = ('auto', 'sell', 'keep', 'collect')   # „Meine Items“: genau ein Zustand je Item
 ST_NO_DETECT = 'Erkennung nicht verfügbar'
 ST_NO_INV = 'Inventar nicht sichtbar'
+STASH_MISS_MAX = 3         # so viele Lager-Teile darf F8 hoechstens verpassen (sonst kein Umbau, erst neu lesen)
 RESTART_EXIT_S = 8.0       # s: spaetestens dann endet der alte Prozess beim Update-Neustart
 DIAG_TRIGGERS = ('nicht sichtbar', 'Keine Aufnahme', 'Spiel nicht gefunden', 'Spielfenster zu klein', 'Spielphase läuft')
 BR_RUN, BR_DONE, BR_HALT, BR_FAIL = 'läuft', 'fertig', 'angehalten', 'fehler'   # build_result['status'] (F9)
@@ -506,6 +507,22 @@ def scan_doubt(board: dict | None) -> str | None:
     else:
         return None
     return f'F9 gesperrt: {what} – die Erkennung passt gerade nicht. {fix}'
+
+
+def shape_fits(item_id, cells) -> bool:
+    """Passen die Felder exakt zur Form des Items (irgendeine Drehung)? Unbekannte Items/Formen: True.
+    Live 12.12.: eine falsch zugeordnete Berichtigung machte einen 2x2-Erste-Hilfe-Kasten zum 1x1-Magneten."""
+    if item_id not in M.ITEMS:
+        return True
+    try:
+        cs = [M.parse(c) for c in cells]
+        shape = M.shape_for(item_id)
+    except (KeyError, ValueError, TypeError):
+        return True
+    def norm(pts):
+        mx, my = min(x for x, _ in pts), min(y for _, y in pts)
+        return frozenset((x - mx, y - my) for x, y in pts)
+    return bool(cs) and any(norm(M.rot(shape, k)) == norm(cs) for k in range(4))
 
 
 def hidden_stash(info: dict) -> int:
@@ -1131,6 +1148,9 @@ class App:
             views = self.views
             never, keep, cap, econ, scrap = set(self.never_sell), set(self.keep_once), self.lager_cap, self.econ_eff(), self.scrap
             never |= must_ids(self.board, getattr(self, "void_keep", {}))   # Pflicht-Items nie verkaufen, auch wenn sie nicht passen
+            # Wert unbekannt (unsicher erkannt, ausgegraut mit geratener Seltenheit): nie verkaufen (unumkehrbar;
+            # live 12.12.: ausgegraute Teslaspule verkauft)
+            never |= {i.get('id') for i in (self.board or {}).get('items') or [] if i.get('unsure') or i.get('disabled')}
             targets, excluded = set(self.targets), set(self.excluded)
             merges, info = list(self.merges), (self.board or {}).get('stash_info') or {}
             doubt = scan_doubt(self.board)
@@ -1141,6 +1161,10 @@ class App:
         if info.get('scrolling') and not info.get('complete'):
             raise ValueError(f'Lager nur teilweise erfasst ({info.get("count")} Items) – erst F8, bis „Alle erfasst“ steht')
         hidden = hidden_stash(info)
+        if hidden > STASH_MISS_MAX:                      # live 12.12.: 9 von 26 erkannt (Item hing am Zeiger, Leiste
+            raise ValueError(                            # verdeckt) -> Plan zerlegte den Build. Nie mit grosser Luecke
+                f'Lager nicht vollständig gelesen: {info.get("count")} erkannt, Spiel zeigt {info.get("game_count")}. '
+                'Hängt ein Item am Mauszeiger? Ablegen, dann F8.')
         if hidden:                                       # nicht erkannte Teile bleiben liegen, belegen aber Platz
             LOG.warning('F9: Lager %s erkannt, Spiel zeigt %s – %d Teil(e) bleiben liegen, Platz freigehalten',
                         info.get('count'), info.get('game_count'), hidden)
@@ -2228,6 +2252,9 @@ class App:
     def _remember_corrections(self, board):
         for it in board.get('items') or []:
             if isinstance(it, dict) and it.get('corrected_from'):
+                if not shape_fits(it.get('id'), it.get('cells') or []):
+                    raise ValueError(f'Berichtigung passt nicht: {M.item_name(it.get("id"))} hat eine andere Form '
+                                     f'als die Felder {" ".join(map(str, it.get("cells") or []))} – nichts übernommen')
                 self.corrections[self._corr_key(it, it['corrected_from'])] = (it.get('id'), it.get('r'))
 
     def _apply_corrections(self, board):

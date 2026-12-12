@@ -188,7 +188,9 @@ def plan(board: dict) -> tuple[dict, list]:
             if nxt is None or (iid, r) in skip:       # F9: dieses Aufwerten ging live nicht -> diesmal weglassen
                 continue
             while True:
-                bag = [x for x in items if x['id'] == iid and x.get('r') == r]
+                # unsicher erkannte (z. B. ausgegraute mit geratener Seltenheit) nie aufwerten: live 12.12. scheiterte
+                # dieselbe Magnet-Aufwertung dreimal, danach hing ein Item am Zeiger
+                bag = [x for x in items if x['id'] == iid and x.get('r') == r and not x.get('unsure')]
                 lag = [x for x in stash if x['id'] == iid and x.get('r') == r and not x.get('unsure')]   # nur sicher erkannte
                 if len(bag) + len(lag) < 2:
                     break

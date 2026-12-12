@@ -166,13 +166,13 @@ class ScanTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, fake_modules(object(), SMALL)):
             self.app.scan()
         self.assertEqual(self.app.board['items'][0]['id'], 'Dart')
-        corrected = {**SMALL, 'items': [{**SMALL['items'][0], 'id': 'Coffee', 'r': 'Epic', 'unsure': False, 'corrected_from': 'Dart'},
+        corrected = {**SMALL, 'items': [{**SMALL['items'][0], 'id': 'Gem', 'r': 'Epic', 'unsure': False, 'corrected_from': 'Dart'},
                                         SMALL['items'][1]]}
         self.app.set_board(corrected)
         with mock.patch.dict(sys.modules, fake_modules(object(), SMALL)):
             self.app.scan()
         first = self.app.board['items'][0]
-        self.assertEqual((first['id'], first['r'], first['unsure']), ('Coffee', 'Epic', False))
+        self.assertEqual((first['id'], first['r'], first['unsure']), ('Gem', 'Epic', False))   # gleiche Form (1x1)
         moved = {**SMALL, 'items': [{**SMALL['items'][0], 'cells': ['B1']}, SMALL['items'][1]]}
         with mock.patch.dict(sys.modules, fake_modules(object(), moved)):
             self.app.scan()

@@ -29,6 +29,8 @@ SETTLE_S, SETTLE_MAX_S = 0.15, 1.5   # nach dem Drehen warten, bis die Leiste zw
 OVERLAP_CELLS = SM.MIN_OVERLAP + 0.5  # Schritt so waehlen, dass Nachbarbilder sicher lueckenlos sind
 STEP_SAFETY = 1.25            # Sicherheitsabstand auf die gemessene Raste, damit Nachbarbilder sicher ueberlappen
 CURSOR_TOL = 4                # px: weicht der Zeiger mehr ab, hat der Spieler die Maus bewegt
+STASH_SLACK = 1               # so viele Lager-Items darf die Kopfzeile mehr zaehlen als sichtbar (Rand angeschnitten)
+DROP_LEFT = 5.7               # Zellen links vom Rucksack-Raster: freies Holz im Lager (gemessen x=322 bei Raster x0=700)
 HOVER_GAP = 0.3               # Zellen links der Leiste: freies Holz (gemessen: x=322 bei Leiste x=342)
 
 _ON_WINDOWS = sys.platform == 'win32'
@@ -112,6 +114,29 @@ class Sweep:
                 return sv
             last = pos
 
+    @staticmethod
+    def _missing(res) -> int:
+        """Wie viele Lager-Items die Kopfzeile mehr zaehlt, als sichtbar erkannt wurden."""
+        lc = res.get('lager_count')
+        return max(0, lc[0] - len(res.get('stash') or [])) if lc else 0
+
+    def _hidden_by_cursor(self, res) -> bool:
+        """Keine Bildlaufleiste, aber das Spiel zaehlt mehr Lager-Items als sichtbar: meist haengt ein Item am
+        Zeiger und verdeckt den Lagerrand (live 12.12.: Erste-Hilfe-Kasten nach gescheiterter Aufwertung, F8 las
+        8 von 28 und meldete „lueckenlos“). Dann das Item im Lager ablegen (Klick auf die Lagerflaeche, wie beim
+        Einlagern) und True zurueckgeben (neu lesen)."""
+        if self._missing(res) <= STASH_SLACK:
+            return False
+        from . import mouse
+        g = res['grid']
+        x, y = self.to_screen(g['x0'] - DROP_LEFT * g['pitch'], g['y0'] + 6 * g['pitch'])
+        LOG.warning('Lager: %d Items mehr gezaehlt als sichtbar, keine Leiste – lege moegliches Item am Zeiger ab',
+                    self._missing(res))
+        mouse.place(x, y)
+        mouse.hold('left', 0.08)
+        time.sleep(0.4)
+        return True
+
     def run(self) -> tuple[dict, dict]:
         """Rueckgabe (Erkennung des Feldes, zusammengesetztes Lager). Aborted bei Abbruch."""
         if not _ON_WINDOWS:
@@ -131,6 +156,16 @@ class Sweep:
             from .phase import no_inventory_reason
             raise Aborted(no_inventory_reason(img))
         view = res.get('stash_view')
+        if view is None and self._hidden_by_cursor(res):   # Leiste verdeckt? Item am Zeiger ablegen, neu lesen
+            img, why = self.capture()
+            res = DI.detect(img) if img is not None else None
+            if res is None:
+                raise Aborted(why or 'Inventar nach dem Ablegen nicht sichtbar')
+            view = res.get('stash_view')
+            if view is None and self._missing(res) > STASH_SLACK:
+                lc = res.get('lager_count')
+                raise Aborted(f'Lager nicht lesbar: Spiel zeigt {lc[0]}, erkannt {len(res.get("stash") or [])} – '
+                              'hängt ein Item am Mauszeiger oder verdeckt etwas die Lagerleiste?')
         if view is None:                                   # keine Leiste: alles ist schon sichtbar
             return res, SM.merge(None, res)
         a = detect_grid.to_array(img)

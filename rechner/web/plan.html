@@ -1604,7 +1604,7 @@ function drawFix() {
   $('fix').innerHTML = rows.map(it => {
     const lad = catOf(it.id).lad || Object.keys(RN);
     const cells = it.c.map(cn), why = it.disabled ? ' · vom Spiel abgeschaltet (grau)' + (it.unsure ? ', Seltenheit nicht sichtbar' : '') : '';
-    return `<li data-k="${it.k}"${it.disabled && !it.unsure ? ' class="off"' : ''}>` +
+    return `<li data-k="${it.k}" data-cells="${esc(cells.join(' '))}"${it.disabled && !it.unsure ? ' class="off"' : ''}>` +
       `<img class="shot" src="/crop/${cells.join('-')}.png?v=${S.rev}" alt="Ausschnitt aus dem Spiel: Felder ${esc(cells.join(' '))}" loading="lazy">` +
       `<div class="fixb"><span><b>${esc(it.n)}</b><small>${esc(cells.join(' '))}${it.conf != null ? ' · ' + Math.round(it.conf * 100) + ' %' : ''}${it.unknown ? ' · unbekannt' : ''}${why}</small></span>` +
       `<div class="fixsel"><select aria-label="Richtiges Item für ${esc(cells.join(' '))}" data-f="id">${opts(it.id)}</select>` +
@@ -2140,9 +2140,14 @@ document.addEventListener('focusin', e => {
 document.addEventListener('error', e => { const img = e.target; if (img.tagName === 'IMG' && img.dataset.id && !badIcon.has(img.dataset.id)) { badIcon.add(img.dataset.id); draw(); drawSettings(); } }, true);
 $('fix').addEventListener('click', e => {
   const b = e.target.closest('button[data-act=fix]'); if (!b || !S || !S.board) return;
-  const li = b.closest('li'), k = +li.dataset.k;
+  const li = b.closest('li');
   const id = li.querySelector('[data-f=id]').value, r = li.querySelector('[data-f=r]').value;
-  const items = S.board.items.map((it, i) => i === k ? {...it, id, r, unsure: false, corrected_from: it.corrected_from || it.id} : it);
+  // Ueber die FELDER zuordnen, nie ueber die Nummer: die Ansicht zaehlt nach den geplanten Aufwertungen, die Liste
+  // im Board vorher (live 12.12.: „Bestaetigen“ machte den Erste-Hilfe-Kasten zum Magneten)
+  const want = li.dataset.cells.split(' ').sort().join(' ');
+  const hit = S.board.items.findIndex(it => (it.cells || []).map(String).sort().join(' ') === want);
+  if (hit < 0) { $('fixNote').textContent = 'Item hat sich inzwischen bewegt – F8 drücken, dann erneut prüfen.'; return; }
+  const items = S.board.items.map((it, i) => i === hit ? {...it, id, r, unsure: false, corrected_from: it.corrected_from || it.id} : it);
   post('/board', {...S.board, items}, b);
 });
 
