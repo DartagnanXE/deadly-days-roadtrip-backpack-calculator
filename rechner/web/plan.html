@@ -461,7 +461,7 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   .bar .cfig small,.bar .cmp .cw,.bar .fx:not(.up):not(.down){display:none}
   .bar .fx{font-size:11px}
   .stage{flex:1;min-height:0;grid-template-columns:clamp(200px,14vw,270px) minmax(0,1fr) clamp(300px,20vw,380px);gap:12px;padding:10px 12px;align-items:stretch}
-  .stage.nob{grid-template-columns:minmax(0,1fr)}
+  .stage.nob{grid-template-columns:minmax(0,1fr);width:100%;box-sizing:border-box}
   .lager{min-height:0;padding:54px 8px 8px}
   .lager .plaque{font-size:13px;padding:5px 12px}
   #lagerBody{flex:1;min-height:0;overflow:auto;margin:0 0 8px;padding-right:2px}
@@ -487,6 +487,8 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   .bagw{height:100%;display:flex;flex-direction:column;align-items:center}
   .bag{--p:14px;padding:var(--p);border-radius:16px;width:min(100%,calc((100cqh - 2 * var(--p)) * var(--c) / var(--r) + 2 * var(--p)))}
   .bags.two .bag{width:min(100%,calc((100cqh - 2 * var(--p) - 24px) * var(--c) / var(--r) + 2 * var(--p)))}
+  .bag.howto-bag{width:min(100%,720px);margin:0 auto;max-height:100%;overflow:auto;align-self:center}
+  .bag.howto-bag .empty{padding:28px 20px}
   .board{max-height:none}
   .info{min-height:0;margin:6px 2px 0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .warns{margin-top:6px;font-size:13px}
@@ -758,7 +760,7 @@ function coopSvg(V, G) {
 function howtoHtml() {          // Leerzustand: Erstbenutzer-Fuehrung in drei Schritten, Haken live
   const g = (S && S.game) || {}, plan = !!(S && S.plan_only);
   const li = (ok, html) => `<li${ok ? ' class="ok"' : ''}><span>${html}${ok ? '<span class="sr"> – erledigt</span>' : ''}</span></li>`;
-  return '<div class="bag"><div class="empty"><b>So geht es los</b><ol class="howto">' +
+  return '<div class="bag howto-bag"><div class="empty"><b>So geht es los</b><ol class="howto">' +
     li(!!g.running, '<b>Deadly Days starten</b> und eine Runde beginnen.') +
     li(!!(S && S.views), 'Im Spiel das <b>Inventar öffnen</b> und <kbd>F8</kbd> drücken: Der Rechner liest Rucksack und Lager.') +
     li(false, `<kbd>F9</kbd> drücken: ${plan ? 'Du bekommst eine <b>Anleitung</b> und baust selbst um.' : 'Der Rechner <b>baut automatisch um</b>. Maus nicht bewegen, Stopp mit <kbd>F10</kbd>.'}`) +
