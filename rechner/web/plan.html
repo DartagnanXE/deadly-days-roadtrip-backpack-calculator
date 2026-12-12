@@ -1440,7 +1440,9 @@ function drawDiag() {           // genaue Diagnose: was klappt, was nicht, welch
   setH('diagSum', `⚠ Was nicht klappt: ${esc(d.cause)}${d.fix ? ' – ' + esc(d.fix) : ''}`);
   setH('diagList', d.rows.map(r => `<li class="${r.ok === true ? 'ok' : r.ok === false ? 'no' : 'info'}"><span><b>${esc(r.label)}</b>` +
     `${r.detail ? `<small>${esc(r.detail)}</small>` : ''}</span></li>`).join('') +
-    '<li class="act"><span><button type="button" class="btn small" id="diagAgain">Neu prüfen</button></span></li>');
+    '<li class="act"><span>' + (d.rows.some(r => r.key === 'res' && r.ok === false && S.scale && S.scale.mode !== 'auto')
+      ? '<button type="button" class="btn small" data-scale="auto">Anpassung einschalten</button> ' : '') +
+    '<button type="button" class="btn small" id="diagAgain">Neu prüfen</button></span></li>');
 }
 function drawDoubtBan() {       // Erkennung gestoert: F9 baut nicht, das muss man sofort sehen
   const d = S && S.doubt;

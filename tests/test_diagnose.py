@@ -36,6 +36,28 @@ def test_dpi_unaware_flagged():
     assert [r for r in D.window_rows(win, {'mode': 'auto', 'factor': 1.3333}) if r['key'] == 'dpi'][0]['ok'] is False
 
 
+def test_items_rule_matches_f9_lock(monkeypatch):
+    from rechner import detect_grid as DG
+    monkeypatch.setattr(DG, 'stash_panel_right', lambda a: 400)
+    monkeypatch.setattr(DG, 'bag_region', lambda a, p: (0, 0, 10, 10))
+    monkeypatch.setattr(DG, 'detect_array', lambda a, p: {'grid': {'pitch': 66}, 'cells_usable': ['A1']})
+    monkeypatch.setattr('rechner.lager_count.header_ok', lambda a: True)
+    img = np.full((1080, 1920, 3), 40, np.uint8)
+    one_unknown = {'items': [{'id': 'Unknown', 'unsure': True}], 'lager_count': (1, 5), 'scrap_count': 3}
+    rows = D.image_rows(img, one_unknown)
+    assert [r for r in rows if r['key'] == 'items'][0]['ok'] is False
+    assert [r for r in D.image_rows(img, None) if r['key'] == 'items'][0]['ok'] is False
+
+
+def test_broken_runlog_is_readable(tmp_path):
+    from rechner import runlog as RL
+    p = tmp_path / 'l.txt'
+    p.write_bytes(b'\xff\xfe kaputt')
+    assert RL.read_runs(str(p))
+    RL.write(str(p), 'neu')
+    assert RL.read_runs(str(p))[0] == 'neu'
+
+
 def test_black_capture():
     r = D.report(WIN_1440, {'mode': 'auto', 'factor': 1.3333}, img=np.zeros((1080, 1920, 3), np.uint8))
     assert r['cause'] == 'Aufnahme ist schwarz'

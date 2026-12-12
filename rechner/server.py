@@ -80,7 +80,7 @@ ST_IDLE = 'Bereit. Im Spiel das Inventar öffnen und F8 drücken.'
 ITEM_STATES = ('auto', 'sell', 'keep', 'collect')   # „Meine Items“: genau ein Zustand je Item
 ST_NO_DETECT = 'Erkennung nicht verfügbar'
 ST_NO_INV = 'Inventar nicht sichtbar'
-DIAG_TRIGGERS = ('nicht sichtbar', 'Keine Aufnahme', 'Spiel nicht gefunden', 'Spielfenster zu klein')
+DIAG_TRIGGERS = ('nicht sichtbar', 'Keine Aufnahme', 'Spiel nicht gefunden', 'Spielfenster zu klein', 'Spielphase läuft')
 BR_RUN, BR_DONE, BR_HALT, BR_FAIL = 'läuft', 'fertig', 'angehalten', 'fehler'   # build_result['status'] (F9)
 
 
@@ -950,7 +950,7 @@ class App:
         finally:
             self._store_diag(autocap, img, res, why)
         if res is None:
-            return self._set_status(ST_NO_INV)
+            return self._set_status(importlib.import_module(__package__ + '.phase').no_inventory_reason(img))
         try:
             self.apply_detection(res)
         except ValueError as e:
@@ -1050,7 +1050,7 @@ class App:
         self.halt.clear()
         self.run_skips = set()                           # Weglassen gilt je F9-Lauf
         tr = self._build_begin()
-        runlog = RL.RunLog(RUNLOG_FILE, 'Nur Anleitung' if self.plan_only else 'Automatisch')
+        runlog = RL.RunLog(RUNLOG_FILE, 'Automatisch')   # run_build ist immer der Autopilot (auch /build/auto)
         logging.getLogger('rechner').addHandler(runlog)
         try:
             return self._build_loop(build, autocap, tr)
@@ -1067,15 +1067,18 @@ class App:
                 self._build_set(status=tr['outcome'], note=f'Ergebnis nicht berechenbar: {e}')
             with self.lock:
                 self.build_info = {**self.build_info, 'active': False}
-            logging.getLogger('rechner').removeHandler(runlog)
-            r = self.build_result or {}
-            d = r.get('deltas') or {}
-            sc = d.get('score') or {}
-            runlog.finish(f'{tr["outcome"]}, {tr["actions"]} Aktionen, {r.get("seconds", "?")} s'
-                          + (f', Bewertung {sc.get("before")} → {sc.get("after")}' if sc else '')
-                          + (f' – {tr["note"]}' if tr.get('note') else ''))
-            self._sweep_lock.release()
-            self._build_lock.release()
+            try:
+                logging.getLogger('rechner').removeHandler(runlog)
+                r = self.build_result or {}
+                sc = (r.get('deltas') or {}).get('score') or {}
+                runlog.finish(f'{tr["outcome"]}, {tr["actions"]} Aktionen, {r.get("seconds", "?")} s'
+                              + (f', Bewertung {sc.get("before")} → {sc.get("after")}' if sc else '')
+                              + (f' – {tr["note"]}' if tr.get('note') else ''))
+            except Exception:  # Protokoll ist Zusatz: Sperren unten immer freigeben
+                LOG.exception('Lauf-Protokoll nicht geschrieben')
+            finally:
+                self._sweep_lock.release()
+                self._build_lock.release()
 
     def _plan_within_budget(self):
         """build_plan; reicht der Schrott nicht (Reparaturen beim Einsetzen und Aufwerten), bleiben die kaputten
@@ -1487,6 +1490,9 @@ class App:
         if same:                                         # gleiche Anordnung, aber andere Unsicher-Markierungen:
             carried = carry_unsure(cur.get('items') or [], board.get('items') or [])   # neu rechnen (Pruefkarte)
             same = [bool(i.get('unsure')) for i in carried] == [bool(i.get('unsure')) for i in cur.get('items') or []]
+        with self.lock:                                  # Inventar erkannt: alte Fehlerdiagnose gilt nicht mehr
+            if getattr(self, 'diag', None) and not self.diag['ok']:
+                self.diag = None
         if same:
             with self.lock:
                 self.board = {**cur, 'stash_info': board['stash_info']}

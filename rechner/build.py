@@ -362,7 +362,8 @@ class Builder:
         a = detect_grid.to_array(img)
         res = DI.detect(img)
         if res is None:
-            raise Stop('Inventar nicht sichtbar')
+            from .phase import no_inventory_reason
+            raise Stop(no_inventory_reason(img))
         self.grid, self.size = res['grid'], (img.width, img.height)
         self.panel = detect_grid.stash_panel_right(a)
         self._seen = (self._mut, a, res)

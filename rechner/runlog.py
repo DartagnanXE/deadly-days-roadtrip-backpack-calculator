@@ -70,15 +70,15 @@ class RunLog(logging.Handler):
             self.lines.append(f'Ergebnis: {summary}')
         try:
             write(self.path, '\n'.join(self.lines))
-        except OSError as e:
+        except (OSError, ValueError) as e:
             logging.getLogger('rechner.runlog').warning('Lauf-Protokoll nicht schreibbar: %s', e)
 
 
 def read_runs(path: str) -> list[str]:
     try:
-        with open(path, encoding='utf-8') as f:
+        with open(path, encoding='utf-8', errors='replace') as f:
             text = f.read()
-    except FileNotFoundError:
+    except OSError:
         return []
     return [r.strip() for r in text.split(SEP) if r.strip()]
 

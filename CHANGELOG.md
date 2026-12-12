@@ -32,6 +32,8 @@ Spieldaten kommen aus deinem eigenen Spiel, das Programm ist freie Software.
   und beim ersten ✗, was zu tun ist. „Neu prüfen“ prüft ohne Maus.
 - „Was ist neu · letzte Läufe“ unten: diese Änderungsliste und die letzten 3 F9-Läufe (logs\letzte_laeufe.txt) mit
   jeder Aktion auf Deutsch (verkauft, aufgewertet, verschoben …).
+- Laufende Spielphase wird erkannt (Belohnung wählen, „Nimm 1 von 3 Items“): F8 und F9 machen dann nichts und melden
+  „Spielphase läuft – Umbau nur zwischen den Phasen im Bus“.
 - Ausgerissenes Auge wirkt jetzt im Modell: markierte Waffen +100 % Krit-Chance. Krit-Chance über 100 % zählt weiter
   (weitere Krit-Stufen), weniger Reichweite kostet keinen Schaden (laut Community-Wiki, Kampfseite).
 - Dicht belegter Rucksack mit abgesetztem Teil wird wieder ganz erkannt (vorher falsches Raster, unbekannte Items).

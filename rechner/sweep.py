@@ -128,7 +128,8 @@ class Sweep:
             raise Aborted(why)
         res = DI.detect(img)
         if res is None:
-            raise Aborted('Inventar nicht sichtbar')
+            from .phase import no_inventory_reason
+            raise Aborted(no_inventory_reason(img))
         view = res.get('stash_view')
         if view is None:                                   # keine Leiste: alles ist schon sichtbar
             return res, SM.merge(None, res)
