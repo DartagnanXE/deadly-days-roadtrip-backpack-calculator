@@ -351,6 +351,27 @@ def _keep_key(V, J, only=None):
     return key
 
 
+UNSURE_MAX = 2   # mehr unsicher erkannte Rucksack-Items: Erkennung gilt als gestoert, F9 baut nicht
+
+
+def scan_doubt(board: dict | None) -> str | None:
+    """Klartext, warum F9 gerade nicht bauen darf (unbekannte oder viele unsicher erkannte Items), sonst None.
+    Live 12.12.2026: falsches Raster, 2 unbekannte und 7 unsichere Items, der Plan haette den Build zerlegt."""
+    if not board:
+        return None
+    items, stash = board.get('items') or [], board.get('stash') or []
+    unknown = sum(1 for i in items + stash if i.get('id') == 'Unknown')
+    unsure = sum(1 for i in items if i.get('unsure') and i.get('id') != 'Unknown')
+    if unknown:
+        what = 'ein unbekanntes Item' if unknown == 1 else f'{unknown} unbekannte Items'
+    elif unsure > UNSURE_MAX:
+        what = f'{unsure} unsicher erkannte Items'
+    else:
+        return None
+    return (f'F9 gesperrt: {what} – die Erkennung passt gerade nicht. Inventar im Bus ganz öffnen, Overlays aus, '
+            'dann F8. Oder unter „Prüfen“ von Hand berichtigen.')
+
+
 def hidden_stash(info: dict) -> int:
     """Lager-Teile, die das Spiel zaehlt (Kopf "LAGER n/m"), die Erkennung aber nicht gefunden hat. F9 baut trotzdem:
     diese Teile bleiben liegen und belegen weiter einen Lagerplatz, darum zieht build_plan sie vom Platz ab."""
@@ -817,6 +838,9 @@ class App:
             never, keep, cap, econ, scrap = set(self.never_sell), set(self.keep_once), self.lager_cap, self.economy, self.scrap
             targets, excluded = set(self.targets), set(self.excluded)
             merges, info = list(self.merges), (self.board or {}).get('stash_info') or {}
+            doubt = scan_doubt(self.board)
+        if doubt:
+            raise ValueError(doubt)
         if not views or not views.get('optimal'):
             raise ValueError('Noch kein Plan – erst F8, dann warten, bis der Plan steht')
         if info.get('scrolling') and not info.get('complete'):
@@ -1810,6 +1834,7 @@ class App:
                         compare=BL.deltas((self.views or {}).get('jetzt'), (self.views or {}).get('optimal')) if self.views else None,
                         auto=dict(available=self.auto is not None, on=bool(self.auto and self.auto.enabled.is_set()),
                                   status=self.auto_status),
+                        doubt=scan_doubt(self.board),
                         board=self.board, merges=list(self.merges), warnings=loaded['warnings'] if loaded else [],
                         grid=dict(cols=loaded['cols'], rows=loaded['rows'], cells=sorted([x, y] for x, y in loaded['cellset'])) if loaded else None,
                         views=self.views)

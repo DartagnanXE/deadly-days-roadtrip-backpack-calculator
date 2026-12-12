@@ -18,6 +18,12 @@ Spieldaten kommen aus deinem eigenen Spiel, das Programm ist freie Software.
 - F8 erkennt Rucksack-Erweiterungen auch dann, wenn ein Hinweiszeichen ihren Umriss verdeckt (an ihren Fächern).
 - F9 baut auch, wenn der Rechner weniger Lager-Items erkennt, als das Spiel anzeigt: Nicht erkannte Teile bleiben
   liegen, ihr Lagerplatz wird beim Verkaufen mitgerechnet.
+- Die Leere wirkt jetzt im Modell: markierte Waffen und Wurf-Items +40 % je freier Hand und +5 % je leerem
+  Rucksackfeld (Super; Epic 20 % / 3 %). Vorher zählte sie 0 und wurde ins Lager gelegt.
+- Dicht belegter Rucksack mit abgesetztem Teil wird wieder ganz erkannt (vorher falsches Raster, unbekannte Items).
+- Sicherheitssperre: Bei unbekannten oder mehr als zwei unsicher erkannten Items baut F9 nicht, ein roter Balken oben
+  sagt warum und was zu tun ist.
+- Startanleitung ohne erfassten Rucksack wird nicht mehr zu einem schmalen Streifen zusammengedrückt.
 
 ## 1.0.0 – 11.12.2026
 Erste Version zum Weitergeben. Neu seit 0.9.8 (die Punkte unter 0.9.9 gehören ebenfalls dazu):

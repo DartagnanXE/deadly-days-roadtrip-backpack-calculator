@@ -527,3 +527,34 @@ class F9SkipPersistsTest(unittest.TestCase):
         app.set_board(board, source='scan')                       # neuer Scan ohne no_merge
         self.assertFalse(any(m['id'] == 'SMG' for m in app.merges))
         app.shutdown()
+
+
+class ScanDoubtTest(unittest.TestCase):
+    """Gestoerte Erkennung (unbekannte oder viele unsichere Items): F9 baut nicht und sagt klar, warum."""
+
+    def test_clean_board_is_fine(self):
+        board = {'items': [{'id': 'LMG', 'unsure': True}, {'id': 'Rat', 'unsure': True}, {'id': 'Gem'}], 'stash': []}
+        self.assertIsNone(S.scan_doubt(board))
+        self.assertIsNone(S.scan_doubt(None))
+
+    def test_unknown_item_blocks(self):
+        msg = S.scan_doubt({'items': [{'id': 'Unknown', 'unsure': True}, {'id': 'Gem'}]})
+        self.assertIn('F9 gesperrt', msg)
+        self.assertIn('ein unbekanntes Item', msg)
+
+    def test_unknown_in_stash_blocks(self):
+        self.assertIn('2 unbekannte Items', S.scan_doubt({'items': [], 'stash': [{'id': 'Unknown'}, {'id': 'Unknown'}]}))
+
+    def test_many_unsure_block(self):
+        items = [{'id': 'Dart', 'unsure': True} for _ in range(S.UNSURE_MAX + 1)]
+        self.assertIn(f'{S.UNSURE_MAX + 1} unsicher erkannte Items', S.scan_doubt({'items': items}))
+
+    def test_build_plan_refuses(self):
+        app = S.App.__new__(S.App)
+        app.lock = threading.Lock()
+        app.views, app.loaded = {'optimal': {}, 'jetzt': {}}, None
+        app.never_sell, app.keep_once, app.lager_cap, app.economy, app.scrap = set(), set(), 5, None, None
+        app.targets, app.excluded, app.merges = set(), set(), []
+        app.board = {'items': [{'id': 'Unknown', 'cells': ['D3'], 'unsure': True}], 'stash': []}
+        with self.assertRaisesRegex(ValueError, 'F9 gesperrt'):
+            app.build_plan()

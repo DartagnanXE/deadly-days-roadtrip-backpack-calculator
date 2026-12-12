@@ -453,6 +453,10 @@ def _apply_link(s, T, b, bs, yoyo_dist, WG):
     if sid == 'SherrifStar_Character' and is_ranged(T.id):
         b['reload'] -= 0.005 * 10
         return 'Nachladen'
+    if sid == VOID and hits_any:
+        b['void_h'] += val('FD_Void_DamageForEmptyHands', r)
+        b['void_s'] += val('FD_Void_DamageForEmptySlots', r)
+        return 'Leere'
     if sid == GEAR and is_trig(T.id):
         return CHAIN                                    # Wirkung erst ueber die Gruppe (chain_extra)
     return None
@@ -460,7 +464,7 @@ def _apply_link(s, T, b, bs, yoyo_dist, WG):
 
 BUFF_KEYS = ('dmg', 'aps', 'clip', 'reload', 'yoyo', 'fork', 'pierce', 'bounce', 'batt', 'fire', 'rat', 'snake', 'light',
              'crit', 'scope', 'bsize', 'spread', 'dumb', 'gem', 'sock', 'nail', 'razor', 'razor_n', 'razor_c', 'tdmg',
-             'tdelay', 'shield', 'lifesteal', 'chain')
+             'tdelay', 'shield', 'lifesteal', 'chain', 'void_h', 'void_s')
 
 
 def new_buffs():
@@ -679,6 +683,38 @@ def _hands_and_weapons(on, B, side, WG):
     return total, equipped, used, avail, per
 
 
+VOID = 'Void'
+VOID_ROUNDS = 3   # freie Haende haengen von der Waffenwahl ab und die vom Bonus: so oft angleichen
+
+
+def _void_bonus(on, B, free, empty):
+    """Bonus der Leeren je Ziel: Waffen auf den Schaden, Wurf-Items auf den Wurfschaden (B wird veraendert)."""
+    for i in on:
+        b = B[i.k]
+        add = b['void_h'] * free + b['void_s'] * empty
+        if add:
+            b['tdmg' if i.id in THROW_IV else 'dmg'] += add
+
+
+def _void(on, B, side, WG, empty):
+    """Die Leere: markierte Waffen und Wurf-Items +x je freier Hand und +y je leerem Rucksackfeld. Freie Haende =
+    verfuegbar - benutzt nach der Waffenwahl, die selbst vom Bonus abhaengt -> bis VOID_ROUNDS-mal angleichen.
+    Koop: freie Haende beider Spieler zusammen (NEEDS_REVIEW). Rueckgabe (freie Haende, leere Felder) oder None."""
+    if not any(B[i.k]['void_h'] or B[i.k]['void_s'] for i in on):
+        return None
+    free = None
+    for _ in range(VOID_ROUNDS):
+        trial = {k: dict(v) for k, v in B.items()}
+        _void_bonus(on, trial, free or 0, empty)
+        _, _, used, avail, _ = _hands_and_weapons(on, trial, side, WG)
+        new_free = max(0, avail - used)
+        if new_free == free:
+            break
+        free = new_free
+    _void_bonus(on, B, free, empty)
+    return free, empty
+
+
 def evaluate(insts, place, cellset, detail=False, weights=None):
     """place[k] = (ori_index, x, y) oder None (im Lager). weights: vollstaendiges Dict aus make_weights().
     Koop (weights['coop']): Haende, Scope-Krit und Waffenwahl je Spieler, Waffensumme = beide zusammen;
@@ -696,6 +732,7 @@ def evaluate(insts, place, cellset, detail=False, weights=None):
     chests = chest_active(on, marked)
     chest_bonus = chest_crit(chests, WG)
     WGc = _with_crit(WG, chest_bonus)                    # Schatzkiste: Krit-Schaden fuer alle Waffen und Wuerfe
+    void = _void(on, B, side, WGc, sum(1 for c in cellset if c not in occ))
     total, equipped, used, hands_avail, per = _hands_and_weapons(on, B, side, WGc)
     other = _others(on, B, WGc)
     # Tempo: Kaffee + Rollerskates (verstaerkt durch Socken); Sprints durch Sprungfeder
@@ -732,7 +769,7 @@ def evaluate(insts, place, cellset, detail=False, weights=None):
                            weapons_total=total, thrown=thrown, speed=speed, dashes=dashes, armor=armor, protect=protect,
                            hands_ok=ok, players=[(u, h) for u, h, _ in per] if side is not None else None,
                            side=side, straddle=straddle, lifesteal=lifesteal,
-                           chests=frozenset(i.k for i in chests), chest_crit=chest_bonus, chain=chain)
+                           chests=frozenset(i.k for i in chests), chest_crit=chest_bonus, chain=chain, void=void)
     return score
 
 

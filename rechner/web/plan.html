@@ -393,6 +393,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .stat.quiet{visibility:hidden}
 .scaleban{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border:1px solid var(--warn);border-radius:var(--r2);background:#2a2114;padding:8px 12px;font-size:14px}
 .scaleban span{flex:1 1 320px}
+.doubtban{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border:2px solid var(--bad,#e5484d);border-radius:var(--r2);background:#3a1418;color:#ffe3e3;padding:8px 12px;font-size:14px;font-weight:700}
+.doubtban span{flex:1 1 320px}
 .setup{border:2px solid var(--gold);margin-bottom:14px}
 .setup .q{display:grid;gap:6px;justify-items:start;margin-top:14px}
 .setup .q > span{font-weight:700}
@@ -446,7 +448,8 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   .bar .stat{grid-area:stat;align-self:center;gap:3px}
   .bar .stat p{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .bar .stat small{font-size:12px}
-  .bar .scaleban{grid-area:ban;margin-top:6px}
+  .bar .scaleban,.bar .doubtban{grid-area:ban;margin-top:6px}
+  .bar .doubtban:not([hidden]) ~ .scaleban{display:none}
   .bar .runbar{grid-area:run;margin-top:6px;padding:6px 12px}
   .btn{min-height:36px;padding:0 10px;font-size:13.5px}
   .btn kbd{font-size:11px}
@@ -535,6 +538,7 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
     <button type="button" class="btn" id="openSet" aria-expanded="false" aria-controls="drawer">Einstellungen</button>
   </div>
   <div class="cmp" id="cmp" hidden></div>
+  <div class="doubtban" id="doubtBan" role="alert" hidden></div>
   <div class="scaleban" id="scaleBan" role="status" hidden></div>
   <section class="runbar" id="runbar" aria-label="Fortschritt F9" hidden>
     <ol class="phases" id="runPh" aria-label="Ablauf"></ol>
@@ -1382,6 +1386,11 @@ function drawStatus() {
   $('stop').classList.toggle('stop', !!((rr && rr.active) || scanning() || (B && B.active)));
   $('warns').innerHTML = (S.warnings || []).map(w => `<li>${esc(w)}</li>`).join('');
 }
+function drawDoubtBan() {       // Erkennung gestoert: F9 baut nicht, das muss man sofort sehen
+  const d = S && S.doubt;
+  $('doubtBan').hidden = !d;
+  if (d) setH('doubtBan', `<span>⛔ ${esc(d)}</span><button type="button" class="btn small" data-open="fixC">Prüfen</button>`);
+}
 function drawScaleBan() {        // nur bei anderer Aufloesung als 1920x1080 (E6: Standard bleibt aus)
   const sc = S.scale || {}, off = sc.mode !== 'auto';
   const show = !!(sc.width && !(sc.width === 1920 && sc.height === 1080) && (off || sc.warning));
@@ -1856,7 +1865,7 @@ function apply(st, force) {
     rk(s), s.plan_only, s.preview ? [s.preview.id, s.preview.stale] : null]) : '';
   const liveKey = lk(S);
   S = st;
-  drawStatus(); trackScore(); drawMode(); drawRun(); drawSetup(); drawTips(); drawScaleBan();
+  drawStatus(); trackScore(); drawMode(); drawRun(); drawSetup(); drawTips(); drawScaleBan(); drawDoubtBan();
   if (!st.views) drawBags();                                 // Leerzustand: Haken der drei Schritte live
   if (st.rev !== lastRev || force) { lastRev = st.rev; draw(); drawFix(); drawSettings(); }
   else if (liveKey !== lk(st)) { drawLive(); drawBags(); drawSteps(); drawLager(); }

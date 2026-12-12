@@ -30,6 +30,8 @@ TILE_TOL = 40.0                  # Farbabstand Kachel (Glanzverlauf, Weichzeichn
 # Character-Braun liegt nahe am Taschenbraun, Special (Farbe nicht gemessen, NEEDS_REVIEW) nahe an Grau
 # und am Taschenrand -> enger.
 NARROW_TOL = {'Character': 14.0, 'Special': 14.0}
+TILE_STRIDE = 4                  # Raster fuer die grobe Kachelmaske in bag_region
+REGION_GROW = 1.3                # mit Kacheln so viel groesser: Tasche war ohne Kacheln zerfallen
 GLOSS = 0.4                      # Glanzverlauf: Kachelfarbe bis zu 40 % Richtung Weiss
 PITCH_MIN, PITCH_MAX = 24.0, 160.0
 MAX_COLS, MAX_ROWS = 14, 12          # Spielrahmen (groesster Rucksack)
@@ -94,12 +96,19 @@ def stash_panel_right(a: np.ndarray) -> int:
     return int(xs.max() + PANEL_MARGIN * a.shape[1])
 
 
-def bag_region(a: np.ndarray, panel: int | None = None) -> tuple[int, int, int, int] | None:
-    """Grobe Lage der Tasche: Bereich mit vielen braunen Pixeln (x0, y0, x1, y1), Lagerspalte ausgenommen.
-    panel = stash_panel_right(a), falls schon bekannt; Braunmaske nur rechts davon (links ohnehin False)."""
-    left = stash_panel_right(a) if panel is None else panel
-    m = np.zeros(a.shape[:2], bool)
-    m[:, left:] = brown_mask(a[:, left:])
+def _tile_mask(a: np.ndarray) -> np.ndarray:
+    """Pixel in einer Kachelfarbe (grob, jedes TILE_STRIDE-te Pixel): Ein dicht belegter Rucksack ist in der Mitte
+    kaum braun; ohne Kacheln zerfiel er in Teilstuecke (live 12.12.2026: abgesetzter linker Arm, Mitte voller Items)."""
+    s = a[::TILE_STRIDE, ::TILE_STRIDE]
+    hit = np.zeros(s.shape[:2], bool)
+    for name in RARITY_COLORS:
+        if name not in NARROW_TOL:                       # Character/Special liegen zu nah an Braun und Grau
+            hit |= tile_distance(s, name) < TILE_TOL
+    full = np.repeat(np.repeat(hit, TILE_STRIDE, axis=0), TILE_STRIDE, axis=1)
+    return full[:a.shape[0], :a.shape[1]]
+
+
+def _region(m: np.ndarray) -> tuple[int, int, int, int] | None:
     win = max(m.shape) // 16                     # glaettet ueber etwa zwei Zellen
     xs = _largest_span(m.sum(axis=0).astype(np.float32), 0.2, win)
     if xs is None:
@@ -108,6 +117,25 @@ def bag_region(a: np.ndarray, panel: int | None = None) -> tuple[int, int, int, 
     if ys is None:
         return None
     return xs[0], ys[0], xs[1], ys[1]
+
+
+def bag_region(a: np.ndarray, panel: int | None = None) -> tuple[int, int, int, int] | None:
+    """Grobe Lage der Tasche: Bereich mit vielen braunen Pixeln (x0, y0, x1, y1), Lagerspalte ausgenommen.
+    panel = stash_panel_right(a), falls schon bekannt; Braunmaske nur rechts davon (links ohnehin False).
+    Zerfaellt die Tasche ohne Kacheln in ein Teilstueck (dicht belegte Mitte), gilt der Bereich mit Kacheln."""
+    left = stash_panel_right(a) if panel is None else panel
+    m = np.zeros(a.shape[:2], bool)
+    m[:, left:] = brown_mask(a[:, left:])
+    reg = _region(m)
+    m[:, left:] |= _tile_mask(a[:, left:])
+    wide = _region(m)
+    if reg is None or (wide is not None and _area(wide) > REGION_GROW * _area(reg)):
+        return wide
+    return reg
+
+
+def _area(reg: tuple[int, int, int, int]) -> int:
+    return (reg[2] - reg[0]) * (reg[3] - reg[1])
 
 
 def _edge_profile(a: np.ndarray, axis: int) -> np.ndarray:
