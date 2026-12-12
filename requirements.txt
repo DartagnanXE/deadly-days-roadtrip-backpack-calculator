@@ -3,3 +3,4 @@ numpy==2.4.6
 pillow==12.2.0
 mss==10.2.0
 pywebview==6.2.1
+cryptography==51.0.1

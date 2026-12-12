@@ -122,12 +122,41 @@ WEBVIEW_OFFLINE_ARGS = ('--disable-background-networking', '--disable-component-
                         '--disable-features=msSmartScreenProtection,msEdgeTranslate,msEdgeCollections')
 
 
+WINDOW_FAIL = {'reason': ''}   # warum kein eigenes Fenster (fuer die Anzeige im Browser)
+WEBVIEW2_HINT = ('Für das eigene Fenster die „Microsoft Edge WebView2 Runtime“ (Evergreen) von Microsoft installieren '
+                 'und den Rechner neu starten. Im Browser funktioniert alles genauso.')
+
+
+WEBVIEW2_GUID = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'   # Evergreen-Runtime laut Microsoft-Doku
+
+
+def webview2_version() -> str | None:
+    """Installierte WebView2-Runtime (Version) aus der Registry oder None (nur Windows)."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    keys = ((winreg.HKEY_LOCAL_MACHINE, rf'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{WEBVIEW2_GUID}'),
+            (winreg.HKEY_LOCAL_MACHINE, rf'SOFTWARE\Microsoft\EdgeUpdate\Clients\{WEBVIEW2_GUID}'),
+            (winreg.HKEY_CURRENT_USER, rf'Software\Microsoft\EdgeUpdate\Clients\{WEBVIEW2_GUID}'))
+    for root, path in keys:
+        try:
+            with winreg.OpenKey(root, path) as k:
+                v = winreg.QueryValueEx(k, 'pv')[0]
+                if v and v != '0.0.0.0':
+                    return str(v)
+        except OSError:
+            continue
+    return None
+
+
 def open_window(url: str, storage: str) -> bool:
     """Natives Fenster (blockiert bis zum Schliessen). False, wenn pywebview/WebView2 nicht verfuegbar ist."""
     try:
         import webview
     except ImportError as e:
         LOG.warning('pywebview fehlt (%s), oeffne den Browser', e)
+        WINDOW_FAIL['reason'] = f'Fensterbaustein fehlt ({e})'
         return False
     try:
         # Offline und still: WebView2 ohne Hintergrund-Netz (Updates, SmartScreen, Uebersetzen, Sync, Telemetrie-
@@ -140,7 +169,8 @@ def open_window(url: str, storage: str) -> bool:
         os.makedirs(storage, exist_ok=True)
         webview.start(gui='edgechromium', private_mode=False, storage_path=storage)
     except Exception as e:  # WebView2-Laufzeit fehlt o. ae.: nicht abstuerzen, Browser nehmen
-        LOG.warning('Eigenes Fenster nicht moeglich (%s), oeffne den Browser', e)
+        LOG.warning('Eigenes Fenster nicht moeglich (%s: %s), oeffne den Browser', type(e).__name__, e)
+        WINDOW_FAIL['reason'] = f'{type(e).__name__}: {e}'[:300]
         return False
     LOG.info('Fenster geschlossen')
     return True
@@ -224,6 +254,12 @@ def main(argv=None):
         if args.quit_after is not None and not args.browser:
             _quit_timer(args.quit_after)
         if args.browser or not open_window(url, os.path.join(writable_root(), 'logs', 'webview')):
+            if rt is not None and not args.browser:      # im Browser klar sagen, warum kein eigenes Fenster
+                wv = webview2_version()
+                why = WINDOW_FAIL['reason'] or 'unbekannt'
+                why = f'{why} · WebView2 ' + (f'installiert ({wv})' if wv else 'NICHT installiert')
+                LOG.warning('Browser statt Fenster: %s', why)
+                rt.app.window_note = dict(reason=why, fix=WEBVIEW2_HINT)
             run_browser(url, rt, args.quit_after)
     finally:
         if rt is not None:

@@ -37,6 +37,7 @@ from . import model as M
 from . import optimizer as O
 from . import stash_merge as SM
 from . import runlog as RL
+from . import updater as UPD
 from . import upgrade as UP
 from .hotkey import start_hotkey
 
@@ -73,6 +74,7 @@ BUDGET_TRIES = 2                # F9: so oft kaputte Items ausschliessen und neu
 BUILD_RE = re.compile(r'^/builds/([0-9]{8}_[0-9]{6}(?:_[0-9]+)?)(\.html)?$')
 ICON_RE = re.compile(r'^/icons/([A-Za-z0-9_]{1,80})\.png$')
 MAX_BODY = 1_000_000
+UPDATE_FILE_MAX = 40_000_000                   # „Patch aus Datei“ (base64 in JSON)
 QUICK_S, DEEP_S, PROCS = 15.0, 105.0, 8   # 15 s schnelle Runde + 105 s Vertiefung = 2 min
 LOG = logging.getLogger('rechner.server')
 
@@ -237,16 +239,18 @@ def with_must(board: dict, keep: dict) -> dict:
     return {**board, 'items': items, 'stash': stash}
 
 
-CHANGELOG_FILE = os.path.join(os.path.dirname(PKG_DIR), 'CHANGELOG.md')
+CHANGELOG_FILES = (os.path.join(PKG_DIR, 'CHANGELOG.md'), os.path.join(os.path.dirname(PKG_DIR), 'CHANGELOG.md'))
 
 
 def changelog_text(limit: int = 12000) -> str:
-    """CHANGELOG fuer „Was ist neu“ (in der Exe mitgeliefert); fehlt er, ein Hinweis statt Fehler."""
-    try:
-        with open(CHANGELOG_FILE, encoding='utf-8') as f:
-            return f.read(limit)
-    except OSError:
-        return 'Änderungsliste nicht gefunden (CHANGELOG.md liegt im ZIP neben dem Programmordner).'
+    """CHANGELOG fuer „Was ist neu“ (Exe: rechner/CHANGELOG.md, patchbar; Quelltext: Projektordner)."""
+    for path in CHANGELOG_FILES:
+        try:
+            with open(path, encoding='utf-8') as f:
+                return f.read(limit)
+        except OSError:
+            continue
+    return 'Änderungsliste nicht gefunden (CHANGELOG.md liegt im ZIP neben dem Programmordner).'
 
 
 def must_ids(board: dict | None, keep: dict) -> set:
@@ -972,6 +976,70 @@ class App:
         with self.lock:
             self.diag, self.diag_t = diag, time.monotonic()
             self.rev += 1
+
+    # ---------- Update per Knopfdruck (rechner/updater.py; eingespielt vom festen Starter beim Neustart) ----------
+    def update_state(self) -> dict:
+        root = UPD.app_root()
+        out = dict(version=__version__, available=root is not None, ready=False, message='', probation=False)
+        if root is None:
+            out['message'] = 'Update nur in der Exe (Quelltextbetrieb: git pull)'
+            return out
+        try:
+            from starter import apply as A
+            P = A.paths(root)
+            st = A.read_state(P)
+            out.update(ready=os.path.isdir(P['ready']), probation=bool(st.get('probation')),
+                       message=(A.LAST or {}).get('message') or st.get('message') or '')
+        except ImportError:
+            out.update(available=False, message='Starter ohne Update-Funktion (altes Voll-ZIP)')
+        return out
+
+    def update_action(self, action: str, body: dict) -> dict:
+        """POST /update/<check|download|file|restart|confirm>; Fehler als Klartext (ValueError -> 400)."""
+        root = UPD.app_root()
+        if root is None and action != 'check':
+            raise ValueError('Update nur in der Exe möglich')
+        try:
+            if action == 'check':
+                info = UPD.check(__version__)
+                return {k: v for k, v in info.items() if not k.startswith('_')}
+            if action == 'download':
+                return UPD.download_and_stage(root, __version__)
+            if action == 'file':
+                import base64
+                blob = base64.b64decode(str(body.get('data') or ''), validate=True)
+                return UPD.stage_from_file(root, blob, __version__)
+            if action == 'confirm':
+                from starter import apply as A
+                A.confirm(root)
+                return self.update_state()
+            if action == 'restart':
+                return self._update_restart(root)
+        except UPD.UpdateCheckError as e:
+            raise ValueError(str(e)) from e
+        raise ValueError(f'Unbekannte Update-Aktion: {action}')
+
+    def _update_restart(self, root):
+        """Neu starten, damit der Starter das bereitgelegte Update einspielt. Nicht waehrend F8/F9."""
+        if self._build_lock.locked() or self._sweep_lock.locked():
+            raise ValueError('Gerade läuft F8 oder F9 – erst danach neu starten')
+        import subprocess
+        flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+        subprocess.Popen([sys.executable], cwd=root, creationflags=flags, close_fds=True)   # wartet auf unsere Sperre
+        LOG.info('Neustart fuer Update angestossen')
+
+        def leave():
+            time.sleep(0.8)
+            try:
+                import webview
+                for w in list(webview.windows):
+                    w.destroy()
+            except Exception:  # Browserbetrieb: kein Fenster
+                LOG.debug('kein Fenster zu schliessen')
+            time.sleep(4)
+            os._exit(0)                                  # Sperre frei: der neue Prozess spielt das Update ein
+        threading.Thread(target=leave, daemon=True).start()
+        return dict(restarting=True)
 
     def diagnose_now(self):
         """Einmal nur das Spielfenster aufnehmen und pruefen (ohne Maus, ohne neuen Plan)."""
@@ -2044,6 +2112,8 @@ class App:
                                   status=self.auto_status),
                         doubt=scan_doubt(self.board),
                         diag=getattr(self, 'diag', None),
+                        window_note=getattr(self, 'window_note', None),
+                        update=self.update_state(),
                         must=must_view(self.board, self.void_keep),
                         board=self.board, merges=list(self.merges), warnings=loaded['warnings'] if loaded else [],
                         grid=dict(cols=loaded['cols'], rows=loaded['rows'], cells=sorted([x, y] for x, y in loaded['cellset'])) if loaded else None,
@@ -2148,12 +2218,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, dict(error='Datei nicht lesbar'))
         self._send(200, data, ctype)
 
-    def _json_body(self):
+    def _json_body(self, limit=MAX_BODY):
         """JSON-Koerper lesen. Verlangt Content-Type application/json (fremde Seiten koennen das nicht ohne CORS senden)."""
         if not self.headers.get('Content-Type', '').startswith('application/json'):
             raise ValueError('Content-Type muss application/json sein')
         n = int(self.headers.get('Content-Length') or 0)
-        if n < 0 or n > MAX_BODY:
+        if n < 0 or n > limit:
             raise ValueError('Anfrage zu gross')
         raw = self.rfile.read(n) if n else b'{}'
         try:
@@ -2166,7 +2236,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = self.path.split('?', 1)[0]
         try:
-            body = self._json_body()
+            body = self._json_body(UPDATE_FILE_MAX if path == '/update/file' else MAX_BODY)
+            if path.startswith('/update/'):
+                return self._send(200, self.app.update_action(path[len('/update/'):], body))
             if path == '/board':
                 self.app.set_board(body)
             elif path == '/settings':

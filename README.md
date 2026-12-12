@@ -152,8 +152,10 @@ At the end **you** press “Confirm” in the game. Recommended for the first ru
 
 ## Safety, privacy and fair play
 
-- **100 % offline.** No account, no telemetry, no update check, no connection to the internet. The window talks only
-  to its own local server on `127.0.0.1`.
+- **Offline by default.** No account, no telemetry, no background connection. The window talks only to its own local
+  server on `127.0.0.1`. The only exception: when **you** press “Nach Update suchen” (check for update), it asks GitHub
+  for a newer release. Updates are signed (Ed25519) by the publisher and verified before anything is replaced; only the
+  program files change, your settings and data stay. Without internet: “Patch aus Datei” (patch from file).
 - **Only the game window is captured.** Other windows are not in the picture.
 - **Game files are only read**, never modified. Save games are never touched. No memory reading, no injection, no
   hooking: the tool works purely with screenshots and normal mouse input.
@@ -336,7 +338,8 @@ verkaufen, reparieren, zusammenführen, aufwerten, einsortieren. **F10** hält s
 
 ## Sicherheit und Datenschutz
 
-Komplett **offline**, kein Konto, keine Telemetrie. Nur das Spielfenster wird aufgenommen. Spieldateien und
+Standardmäßig **offline**, kein Konto, keine Telemetrie. Ins Internet geht der Rechner nur, wenn du „Nach Update suchen“
+drückst; Updates sind vom Herausgeber signiert und werden vor dem Einspielen geprüft, deine Daten bleiben. Nur das Spielfenster wird aufgenommen. Spieldateien und
 Spielstände werden nie verändert, kein Speicherauslesen, keine Injektion. Die Maus bewegt sich nur nach deinem
 Tastendruck. Gespeichert wird nur im eigenen Ordner.
 

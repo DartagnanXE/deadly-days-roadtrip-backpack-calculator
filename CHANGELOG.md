@@ -2,6 +2,14 @@
 
 Musketier Software (musketier.net) · inoffizielles Werkzeug für Deadly Days: Roadtrip
 
+## 1.2.0 – 12.12.2026
+Update per Knopfdruck, ohne Neuinstallation.
+- Unten „Nach Update suchen“: prüft (nur auf Knopfdruck) bei GitHub, lädt den Patch, prüft die Signatur des
+  Herausgebers und jede Datei, startet neu und tauscht nur die geänderten Programmdateien. Einstellungen, Builds und
+  Spieldaten bleiben. Ohne Internet: „Patch aus Datei“. Startet eine neue Version nicht, geht der Rechner beim
+  nächsten Start automatisch auf die vorige zurück.
+- Läuft der Rechner im Browser statt im eigenen Fenster, steht oben der Grund (z. B. WebView2 fehlt) und die Abhilfe.
+
 ## 1.1.0 – 12.12.2026
 Spieldaten kommen aus deinem eigenen Spiel, das Programm ist freie Software.
 - Item-Daten und -Bilder liegen nicht mehr bei. Der Rechner findet dein Spiel beim Start von selbst (laufendes

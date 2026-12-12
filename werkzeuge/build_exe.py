@@ -8,6 +8,7 @@ sie werden vor dem Bau gesichert und danach zurueckgelegt.
 Weitergabe-ZIP ohne diese Dateien: werkzeuge/make_package.py."""
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
@@ -23,7 +24,7 @@ KEEP_DIR = os.path.join(WORK, 'behalten')
 KEEP = [os.path.join('daten', n) for n in ('nie_verkaufen.json', 'werkbank.json', 'anbau_verboten.json', 'builds',
                                            'einstellungen.json', 'zielwaffen.json', 'items_aus.json',
                                            'spiel', 'spielort.json', 'leere.json')]   # spiel/ = beim Spieler ausgelesene Spieldaten
-KEEP += ['logs', 'analyse']          # analyse/ = Bilder des letzten Lagerdurchlaufs (rechner/auto.py SAVE_DIR)
+KEEP += ['logs', 'analyse', 'update']          # analyse/ = Bilder des letzten Lagerdurchlaufs (rechner/auto.py SAVE_DIR)
 # Eigenes Symbol (kein Spielbild): 16x16-Pixel-Rucksack, Zeichen -> Farbe
 ICON_PIXELS = (
     '................',
@@ -123,6 +124,10 @@ def main() -> int:
     if not os.path.exists(exe):
         LOG.error('Bau fehlgeschlagen: %s fehlt', exe)
         return 1
+    sys.path.insert(0, ROOT)
+    from starter import runtime as RT                    # Laufzeit-Kennung fuer Patches (starter/runtime.py)
+    with open(os.path.join(APP_DIR, 'runtime.json'), 'w', encoding='utf-8') as f:
+        json.dump({'runtime': RT.compute(APP_DIR)}, f)
     LOG.info('Fertig: %s', exe)
     return 0
 

@@ -476,6 +476,7 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   .bar .stat p{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .bar .stat small{font-size:12px}
   .bar .scaleban,.bar .doubtban,.bar .diagban{grid-area:ban;margin-top:6px}
+  .bar #winNote:not([hidden]){grid-area:auto;grid-column:1 / -1}
   .bar .diagban:not([hidden]) ~ .scaleban{display:none}
   .bar .doubtban:not([hidden]) ~ .scaleban{display:none}
   .bar .runbar{grid-area:run;margin-top:6px;padding:6px 12px}
@@ -567,6 +568,7 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   </div>
   <div class="cmp" id="cmp" hidden></div>
   <div class="doubtban" id="doubtBan" role="alert" hidden></div>
+  <div class="scaleban" id="winNote" role="status" hidden></div>
   <details class="diagban" id="diagBan" hidden open><summary id="diagSum"></summary><ul class="diag" id="diagList"></ul></details>
   <div class="scaleban" id="scaleBan" role="status" hidden></div>
   <section class="runbar" id="runbar" aria-label="Fortschritt F9" hidden>
@@ -649,7 +651,7 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   </aside>
 </main>
 <footer class="sfoot">
-  <p>Rucksack-Rechner · Musketier Software · musketier.net · inoffizielles Werkzeug für Deadly Days: Roadtrip<span id="footV"></span> · <button type="button" class="linkbtn" id="newsBtn">Was ist neu · letzte Läufe</button></p>
+  <p>Rucksack-Rechner · Musketier Software · musketier.net · inoffizielles Werkzeug für Deadly Days: Roadtrip<span id="footV"></span> · <button type="button" class="linkbtn" id="newsBtn">Was ist neu · letzte Läufe</button> · <button type="button" class="linkbtn" id="updBtn">Nach Update suchen</button></p>
   <p class="legal">Deadly Days: Roadtrip © Pixelsplit Games GmbH (Publisher Sidekick Publishing). Spielnamen, Item-Symbole und Werte gehören ihren Rechteinhabern. Inoffiziell, keine Verbindung zu Pixelsplit oder Sidekick Publishing.</p>
 </footer>
 
@@ -1433,6 +1435,11 @@ function drawVoid() {            // Pflicht im Rucksack: angehakte Items bleiben
     `aria-pressed="${x.must ? 'true' : 'false'}" title="${esc(x.n)}">${icon(x.id, '')}<span>${esc(x.n)}</span>` +
     `<small>${x.where === 'bag' ? 'im Rucksack' : 'im Lager'}${x.model ? '' : ' · Wirkung unbekannt'}</small></button>`).join(''));
 }
+function drawWindowNote() {     // im Browser statt im eigenen Fenster: Grund und Abhilfe zeigen
+  const w = S && S.window_note;
+  $('winNote').hidden = !w;
+  if (w) setH('winNote', `<span>Läuft im Browser statt im eigenen Fenster. Grund: ${esc(w.reason)}. ${esc(w.fix)}</span>`);
+}
 function drawDiag() {           // genaue Diagnose: was klappt, was nicht, welche Einstellung
   const d = S && S.diag, show = !!(d && !d.ok);
   $('diagBan').hidden = !show;
@@ -1923,7 +1930,7 @@ function apply(st, force) {
     rk(s), s.plan_only, s.preview ? [s.preview.id, s.preview.stale] : null]) : '';
   const liveKey = lk(S);
   S = st;
-  drawStatus(); trackScore(); drawMode(); drawRun(); drawSetup(); drawTips(); drawScaleBan(); drawDoubtBan(); drawDiag(); drawVoid();
+  drawStatus(); trackScore(); drawMode(); drawRun(); drawSetup(); drawTips(); drawScaleBan(); drawDoubtBan(); drawDiag(); drawWindowNote(); updConfirm(); drawVoid();
   if (!st.views) drawBags();                                 // Leerzustand: Haken der drei Schritte live
   if (st.rev !== lastRev || force) { lastRev = st.rev; draw(); drawFix(); drawSettings(); }
   else if (liveKey !== lk(st)) { drawLive(); drawBags(); drawSteps(); drawLager(); }
@@ -1951,6 +1958,53 @@ $('build').addEventListener('click', e => post('/build', {}, e.currentTarget)); 
 $('f9Mode').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (b.dataset.m === 'plan') !== !!(S && S.plan_only)) post('/plan_only', {on: b.dataset.m === 'plan'}, b); });
 document.addEventListener('click', onRunAct);
 document.addEventListener('click', e => { const b = e.target.closest('#diagAgain'); if (b) post('/diagnose', {}, b); });
+function updDraw(extra) {
+  const u = (S && S.update) || {};
+  setH('updInfo', `Installiert: <b>Version ${esc(u.version || '?')}</b>` + (u.message ? ` · ${esc(u.message)}` : '') +
+    (extra ? `<br>${extra}` : ''));
+  setH('updAct', !u.available ? '' : u.ready
+    ? '<button type="button" class="btn" id="updRestart">Jetzt neu starten und einspielen</button>'
+    : '<button type="button" class="btn small" id="updCheck">Prüfen</button>');
+}
+async function updPost(path, body, btn) {
+  try {
+    const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Fehler');
+    return d;
+  } catch (e) { updDraw(`<b class="err-t">${esc(e.message)}</b>`); return null; }
+}
+$('updBtn').addEventListener('click', () => { updDraw(); $('updDlg').showModal(); });
+$('updDlg').addEventListener('click', async e => {
+  if (e.target.id === 'updCheck') {
+    updDraw('Prüfe …');
+    const d = await updPost('/update/check');
+    if (!d) return;
+    if (!d.newer) return updDraw(`Du hast die neueste Version (${esc(d.latest || d.current)}).`);
+    if (!d.patchable) return updDraw(`Neue Version ${esc(d.latest)} gibt es nur als komplettes ZIP: <a href="${esc(d.page)}" target="_blank" rel="noopener">Seite öffnen</a>`);
+    setH('updAct', `<button type="button" class="btn" id="updLoad">Version ${esc(d.latest)} laden</button>`);
+    setH('updInfo', `Neue Version <b>${esc(d.latest)}</b> verfügbar (installiert ${esc(d.current)}).`);
+  } else if (e.target.id === 'updLoad') {
+    updDraw('Lade und prüfe Signatur …');
+    const d = await updPost('/update/download');
+    if (d) { await poll(); updDraw(`Version ${esc(d.version)} geprüft und bereit (${d.changed} von ${d.total} Dateien neu).`); }
+  } else if (e.target.id === 'updRestart') {
+    const d = await updPost('/update/restart');
+    if (d) updDraw('Neustart … der Rechner öffnet sich gleich wieder mit der neuen Version.');
+  }
+});
+$('updFile').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const b64 = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = bad; r.readAsDataURL(f); });
+  updDraw('Prüfe Patch-Datei …');
+  const d = await updPost('/update/file', {data: b64});
+  if (d) { await poll(); updDraw(`Version ${esc(d.version)} geprüft und bereit (${d.changed} von ${d.total} Dateien neu).`); }
+});
+let updConfirmed = false;
+function updConfirm() {           // neuer Stand laeuft sichtbar: Bewaehrung bestanden
+  if (!updConfirmed && S && S.update && S.update.probation) { updConfirmed = true; fetch('/update/confirm', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}); }
+}
 $('newsBtn').addEventListener('click', () => {
   fetch('/news').then(r => r.json()).then(n => {
     const runs = n.runs && n.runs.length ? n.runs.map(t => `<pre>${esc(t)}</pre>`).join('') : '<p class="mute">Noch kein F9-Lauf gespeichert.</p>';
@@ -2081,5 +2135,11 @@ setInterval(poll, 1000);
 }
 </script>
 <dialog class="news" id="newsDlg" aria-labelledby="newsH"><h2 id="newsH">Was ist neu · letzte F9-Läufe</h2><div id="newsBody"></div><form method="dialog"><button class="btn small">Schließen</button></form></dialog>
+<dialog class="news" id="updDlg" aria-labelledby="updH"><h2 id="updH">Update</h2>
+<p id="updInfo"></p><p class="mute">Der Rechner verbindet sich nur, wenn du hier auf „Prüfen“ drückst. Jedes Update ist
+vom Herausgeber signiert; es tauscht nur die Programmdateien, deine Einstellungen und Daten bleiben.</p>
+<div class="updAct" id="updAct"></div>
+<p><label>Ohne Internet: <input type="file" id="updFile" accept=".zip"></label></p>
+<form method="dialog"><button class="btn small">Schließen</button></form></dialog>
 </body>
 </html>

@@ -9,7 +9,7 @@ WRITABLE = {'nie_verkaufen.json', 'werkbank.json', 'anbau_verboten.json', 'build
 # Spieldaten nie einpacken: der Rechner liest sie beim Spieler aus (daten/spiel/); alte Lage direkt in daten/
 GAME_DATA = {'spiel', 'icons', 'items.json', 'data.json', 'fd_values.json', 'weapons.json', 'selectors.json'}
 datas = [(os.path.join(ROOT, 'rechner', 'web', 'plan.html'), os.path.join('rechner', 'web')),
-         (os.path.join(ROOT, 'CHANGELOG.md'), '.')]   # „Was ist neu“ in der App
+         (os.path.join(ROOT, 'CHANGELOG.md'), 'rechner')]   # „Was ist neu“ in der App (patchbar)
 for name in sorted(os.listdir(os.path.join(ROOT, 'daten'))):
     src = os.path.join(ROOT, 'daten', name)
     if name in WRITABLE or name in GAME_DATA or name.endswith('.tmp'):
@@ -29,13 +29,16 @@ a = Analysis(
                    if f.endswith('.py') and f != '__init__.py']
     + ['rechner.spieldaten'] + ['rechner.spieldaten.' + f[:-3] for f in sorted(os.listdir(SD_DIR))
                                 if f.endswith('.py') and f != '__init__.py']
-    + ['webview.platforms.edgechromium', 'webview.platforms.winforms'],
+    + ['webview.platforms.edgechromium', 'webview.platforms.winforms']
+    + ['starter', 'starter.apply', 'starter.verify', 'starter.keys', 'starter.runtime'],
     # schlank: keine Testwerkzeuge, keine Mail-/FTP-Module.
     # ssl bleibt drin: pywebview laedt es beim Import (ohne ssl kein Fenster, 11.12.2026); Netzzugriffe gibt es keine
     # (gemessen: nur 127.0.0.1)
     excludes=['tkinter', 'pytest', 'cv2', 'matplotlib', 'IPython', 'pydantic', 'starlette', 'httpx',
               'ftplib', 'smtplib', 'imaplib', 'poplib', 'xmlrpc'],
     noarchive=False,
+    # eigener Code als .py-Dateien im Programmordner: per signiertem Patch austauschbar (docs/UPDATE_ENTWURF.md)
+    module_collection_mode={'rechner': 'py'},
 )
 pyz = PYZ(a.pure)
 exe = EXE(
