@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME_DATA = os.path.join(ROOT, 'daten', 'spiel', 'items.json')
 OHNE_SPIEL = frozenset((
     'test_auto.py', 'test_capture_window.py', 'test_detect_numeric.py', 'test_hotkey.py', 'test_make_package.py',
-    'test_spieldaten.py', 'test_spielort.py', 'test_build_exe.py', 'test_stash.py', 'test_sweep_bp_slots.py', 'test_sweep_register.py',
+    'test_spieldaten.py', 'test_spielort.py', 'test_build_exe.py', 'test_diagnose.py', 'test_runlog.py', 'test_stash.py', 'test_sweep_bp_slots.py', 'test_sweep_register.py',
 ))
 
 

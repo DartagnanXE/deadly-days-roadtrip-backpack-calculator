@@ -36,6 +36,7 @@ from . import builds as BL
 from . import model as M
 from . import optimizer as O
 from . import stash_merge as SM
+from . import runlog as RL
 from . import upgrade as UP
 from .hotkey import start_hotkey
 
@@ -48,8 +49,9 @@ TARGETS_FILE = os.path.join(M.DATA_DIR, 'zielwaffen.json')    # Zielwaffen samme
 EXCLUDED_FILE = os.path.join(M.DATA_DIR, 'items_aus.json')    # abgewaehlte Items (nie einplanen, immer verkaufen)
 ECON_FILE = os.path.join(M.DATA_DIR, 'economy.json')          # Schrott-Preise aus den Spieldaten
 PREFS_FILE = os.path.join(M.DATA_DIR, 'einstellungen.json')     # dauerhafte Einstellungen (Skalier-Modus)
+RUNLOG_FILE = os.path.join(os.path.dirname(M.DATA_DIR), 'logs', 'letzte_laeufe.txt')   # letzte 3 F9-Laeufe
 VOID_FILE = os.path.join(M.DATA_DIR, 'leere.json')            # Pflicht im Rucksack: Item-ID -> ja/nein
-SCALE_DEFAULT = 'aus'                                         # Skalier-Modus standardmaessig aus
+SCALE_DEFAULT = 'auto'   # andere Aufloesungen umrechnen; bei 1920x1080 bitgleich (Identitaet), live 12.12.2026: 2560x1440 ging nur so
 COOP_MODES, COOP_DEFAULT = ('aus', 'auto', 'an'), 'aus'      # Koop experimentell, ungetestet: Standard aus
 LAGER_CAP_DEFAULT, LAGER_CAP_MAX = 5, 50
 BUILD_TRIES = 3                 # F9: Anlaeufe mit Neu-Erfassen/Neu-Planen nach Abweichung
@@ -78,6 +80,7 @@ ST_IDLE = 'Bereit. Im Spiel das Inventar öffnen und F8 drücken.'
 ITEM_STATES = ('auto', 'sell', 'keep', 'collect')   # „Meine Items“: genau ein Zustand je Item
 ST_NO_DETECT = 'Erkennung nicht verfügbar'
 ST_NO_INV = 'Inventar nicht sichtbar'
+DIAG_TRIGGERS = ('nicht sichtbar', 'Keine Aufnahme', 'Spiel nicht gefunden', 'Spielfenster zu klein')
 BR_RUN, BR_DONE, BR_HALT, BR_FAIL = 'läuft', 'fertig', 'angehalten', 'fehler'   # build_result['status'] (F9)
 
 
@@ -232,6 +235,18 @@ def with_must(board: dict, keep: dict) -> dict:
     if not any(i.get('must') for i in items) and not taken:
         return board
     return {**board, 'items': items, 'stash': stash}
+
+
+CHANGELOG_FILE = os.path.join(os.path.dirname(PKG_DIR), 'CHANGELOG.md')
+
+
+def changelog_text(limit: int = 12000) -> str:
+    """CHANGELOG fuer „Was ist neu“ (in der Exe mitgeliefert); fehlt er, ein Hinweis statt Fehler."""
+    try:
+        with open(CHANGELOG_FILE, encoding='utf-8') as f:
+            return f.read(limit)
+    except OSError:
+        return 'Änderungsliste nicht gefunden (CHANGELOG.md liegt im ZIP neben dem Programmordner).'
 
 
 def must_ids(board: dict | None, keep: dict) -> set:
@@ -923,6 +938,7 @@ class App:
         except ImportError as e:
             LOG.warning('Erkennung nicht importierbar: %s', e)
             return self._set_status(ST_NO_DETECT)
+        img, res, why = None, None, ''
         try:
             img, why = autocap.capture()
             if img is None:
@@ -931,6 +947,8 @@ class App:
         except Exception as e:  # Erkennung ist fremder Code; Fehler sichtbar machen, Server laeuft weiter
             LOG.exception('Erkennung fehlgeschlagen')
             return self._set_status(f'Erkennung fehlgeschlagen: {e}')
+        finally:
+            self._store_diag(autocap, img, res, why)
         if res is None:
             return self._set_status(ST_NO_INV)
         try:
@@ -938,6 +956,39 @@ class App:
         except ValueError as e:
             return self._set_status(f'Erkanntes Feld unbrauchbar: {e}')
         return self.status
+
+    def _store_diag(self, autocap, img, res, why):
+        """Diagnose zur letzten Aufnahme merken (state['diag']); Fehler hier stoeren den Scan nie."""
+        try:
+            win = autocap.window_info()
+            size = tuple(win['client']) if win else None
+            diag = importlib.import_module(__package__ + '.diagnose').report(
+                win, autocap.scale_info(size, self.scale_mode, autocap.last_bars()), img, res, why)
+            if not diag['ok']:
+                LOG.warning('Diagnose: %s – %s', diag['cause'], diag['fix'])
+        except Exception:  # Diagnose ist Zusatz: nur ins Log
+            LOG.exception('Diagnose fehlgeschlagen')
+            return
+        with self.lock:
+            self.diag, self.diag_t = diag, time.monotonic()
+            self.rev += 1
+
+    def diagnose_now(self):
+        """Einmal nur das Spielfenster aufnehmen und pruefen (ohne Maus, ohne neuen Plan)."""
+        try:
+            autocap = importlib.import_module(__package__ + '.autocap')
+            detect_items = importlib.import_module(__package__ + '.detect_items')
+        except ImportError as e:
+            LOG.warning('Diagnose nicht moeglich: %s', e)
+            return
+        img, res, why = None, None, ''
+        try:
+            img, why = autocap.capture()
+            res = detect_items.detect(img) if img is not None else None
+        except Exception as e:  # Erkennung fehlgeschlagen: trotzdem Fenster-Diagnose zeigen
+            LOG.exception('Diagnose-Aufnahme fehlgeschlagen')
+            why = str(e)
+        self._store_diag(autocap, img, res, why)
 
     def build_plan(self):
         """Arbeitsliste fuer F9 aus dem besten Plan: verkaufen, ins Lager, Erweiterungen, einsetzen."""
@@ -999,6 +1050,8 @@ class App:
         self.halt.clear()
         self.run_skips = set()                           # Weglassen gilt je F9-Lauf
         tr = self._build_begin()
+        runlog = RL.RunLog(RUNLOG_FILE, 'Nur Anleitung' if self.plan_only else 'Automatisch')
+        logging.getLogger('rechner').addHandler(runlog)
         try:
             return self._build_loop(build, autocap, tr)
         except Exception as e:  # Windows-API/Erkennung: sichtbar machen
@@ -1014,6 +1067,13 @@ class App:
                 self._build_set(status=tr['outcome'], note=f'Ergebnis nicht berechenbar: {e}')
             with self.lock:
                 self.build_info = {**self.build_info, 'active': False}
+            logging.getLogger('rechner').removeHandler(runlog)
+            r = self.build_result or {}
+            d = r.get('deltas') or {}
+            sc = d.get('score') or {}
+            runlog.finish(f'{tr["outcome"]}, {tr["actions"]} Aktionen, {r.get("seconds", "?")} s'
+                          + (f', Bewertung {sc.get("before")} → {sc.get("after")}' if sc else '')
+                          + (f' – {tr["note"]}' if tr.get('note') else ''))
             self._sweep_lock.release()
             self._build_lock.release()
 
@@ -1678,6 +1738,16 @@ class App:
                 self.rev += 1
 
     def _set_status(self, text):
+        fresh = time.monotonic() - getattr(self, 'diag_t', -99.0) < 3.0
+        if any(k in str(text) for k in DIAG_TRIGGERS) and not fresh and not getattr(self, '_diag_busy', False):
+            self._diag_busy = True                       # F8/F9 gescheitert: genaue Diagnose nachreichen
+
+            def run():
+                try:
+                    self.diagnose_now()
+                finally:
+                    self._diag_busy = False
+            threading.Thread(target=run, daemon=True).start()
         with self.lock:
             self.status = text
             if str(text).startswith(RUN_SKIP_PREFIX):    # Builder: Einzelaktion uebersprungen (F9-Fortschritt)
@@ -1967,6 +2037,7 @@ class App:
                         auto=dict(available=self.auto is not None, on=bool(self.auto and self.auto.enabled.is_set()),
                                   status=self.auto_status),
                         doubt=scan_doubt(self.board),
+                        diag=getattr(self, 'diag', None),
                         must=must_view(self.board, self.void_keep),
                         board=self.board, merges=list(self.merges), warnings=loaded['warnings'] if loaded else [],
                         grid=dict(cols=loaded['cols'], rows=loaded['rows'], cells=sorted([x, y] for x, y in loaded['cellset'])) if loaded else None,
@@ -2038,6 +2109,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, lexicon())
         if path == '/builds':
             return self._send(200, BL.listing())
+        if path == '/news':                              # Was ist neu (CHANGELOG) + letzte 3 F9-Laeufe
+            return self._send(200, dict(changelog=changelog_text(), runs=RL.read_runs(RUNLOG_FILE)))
         m = BUILD_RE.match(path)
         if m:
             try:
@@ -2118,6 +2191,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.set_excluded(body.get('id'), body.get('on'))
             elif path == '/item_state':
                 self.app.set_item_state(body.get('id'), body.get('state'))
+            elif path == '/diagnose':
+                self.app.diagnose_now()
             elif path == '/must':
                 self.app.set_must(body.get('id'), body.get('must'))
             elif path == '/setup':

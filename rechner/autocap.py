@@ -51,9 +51,10 @@ if _ON_WINDOWS:
     except OSError:  # pragma: no cover - dwmapi fehlt nur auf sehr alten Systemen
         _dwm = None
     try:  # echte Pixel-Koordinaten (Skalierung), sonst stimmen Fensterrechtecke nicht
-        _u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-    except (AttributeError, OSError):
-        pass
+        if not _u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            LOG.info('DPI-Modus war schon gesetzt (Fehler %s)', _k32.GetLastError())
+    except (AttributeError, OSError) as e:
+        LOG.warning('DPI-Modus nicht setzbar (%s): Fensterrechtecke koennen bei Windows-Skalierung abweichen', e)
     _u32.GetWindowLongW.restype = ctypes.c_long
     _ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -93,6 +94,45 @@ def _client_rect(hwnd) -> tuple[int, int, int, int]:
     pt = wintypes.POINT(0, 0)
     _u32.ClientToScreen(hwnd, ctypes.byref(pt))
     return pt.x, pt.y, pt.x + r.right, pt.y + r.bottom
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [('cbSize', wintypes.DWORD), ('rcMonitor', wintypes.RECT), ('rcWork', wintypes.RECT),
+                ('dwFlags', wintypes.DWORD)]
+
+
+MONITOR_DEFAULTTONEAREST = 2
+
+
+def window_info(hwnd=None) -> dict | None:
+    """Fenster des Spiels fuer die Diagnose: Clientgroesse, Monitor, Windows-Skalierung, Fenstermodus. None ohne Spiel."""
+    if not _ON_WINDOWS:
+        return None
+    hwnd = hwnd if hwnd is not None else find_game()
+    if hwnd is None:
+        return None
+    x0, y0, x1, y1 = _client_rect(hwnd)
+    out = dict(client=(x1 - x0, y1 - y0), minimized=bool(_u32.IsIconic(hwnd)))
+    try:
+        mon = _u32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+        mi = _MONITORINFO()
+        mi.cbSize = ctypes.sizeof(_MONITORINFO)
+        if _u32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+            m = mi.rcMonitor
+            out['monitor'] = (m.right - m.left, m.bottom - m.top)
+            full = (x0, y0, x1, y1) == (m.left, m.top, m.right, m.bottom)
+            out['mode'] = 'Vollbild / Fenster-Vollbild' if full else 'Fenster'
+    except (AttributeError, OSError) as e:  # aeltere Windows-Versionen: ohne Monitorangabe weiter
+        LOG.debug('Monitorabfrage nicht moeglich: %s', e)
+    try:
+        _u32.GetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        _u32.GetAwarenessFromDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        dpi = _u32.GetDpiForWindow(hwnd)
+        out['dpi_scale'] = round(dpi / 96 * 100) if dpi else None
+        out['dpi_aware'] = int(_u32.GetAwarenessFromDpiAwarenessContext(_u32.GetThreadDpiAwarenessContext()))
+    except (AttributeError, OSError) as e:
+        LOG.debug('DPI-Abfrage nicht moeglich: %s', e)
+    return out
 
 
 def _cloaked(hwnd) -> bool:

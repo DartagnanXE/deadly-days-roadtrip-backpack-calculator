@@ -395,6 +395,21 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .scaleban span{flex:1 1 320px}
 .doubtban{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border:2px solid var(--bad,#e5484d);border-radius:var(--r2);background:#3a1418;color:#ffe3e3;padding:8px 12px;font-size:14px;font-weight:700}
 .doubtban span{flex:1 1 320px}
+.linkbtn{background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer}
+.news{max-width:min(860px,94vw);max-height:86vh;border:1px solid #ffffff33;border-radius:16px;background:#141433;color:inherit;padding:16px 20px}
+.news::backdrop{background:#0009}
+.news h3{margin:14px 0 6px;font-size:15px}
+.news pre{white-space:pre-wrap;font-size:12.5px;line-height:1.45;background:#0003;border-radius:10px;padding:10px;max-height:34vh;overflow:auto}
+.diagban{flex:1 1 100%;border:2px solid var(--hot);border-radius:var(--r2);background:#2a1418;padding:8px 12px;font-size:14px}
+.diagban summary{cursor:pointer;font-weight:700;color:#ffe3e3}
+.diag{list-style:none;margin:8px 0 2px;padding:0;display:grid;gap:4px}
+.diag li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:6px;align-items:start}
+.diag li b{font-weight:700}
+.diag li small{display:block;opacity:.8}
+.diag .ok::before{content:"✓";color:var(--mark);font-weight:800}
+.diag .no::before{content:"✗";color:var(--hot);font-weight:800}
+.diag .info::before{content:"•";color:#cdbfb4}
+.diag .act{margin-top:6px}
 .voidc.hot{border:2px solid var(--gold)}
 .voidc summary{cursor:pointer}
 .voidc h2{display:inline;margin:0 0 6px;font-size:16px}
@@ -460,7 +475,8 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   .bar .stat{grid-area:stat;align-self:center;gap:3px}
   .bar .stat p{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .bar .stat small{font-size:12px}
-  .bar .scaleban,.bar .doubtban{grid-area:ban;margin-top:6px}
+  .bar .scaleban,.bar .doubtban,.bar .diagban{grid-area:ban;margin-top:6px}
+  .bar .diagban:not([hidden]) ~ .scaleban{display:none}
   .bar .doubtban:not([hidden]) ~ .scaleban{display:none}
   .bar .runbar{grid-area:run;margin-top:6px;padding:6px 12px}
   .btn{min-height:36px;padding:0 10px;font-size:13.5px}
@@ -551,6 +567,7 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   </div>
   <div class="cmp" id="cmp" hidden></div>
   <div class="doubtban" id="doubtBan" role="alert" hidden></div>
+  <details class="diagban" id="diagBan" hidden open><summary id="diagSum"></summary><ul class="diag" id="diagList"></ul></details>
   <div class="scaleban" id="scaleBan" role="status" hidden></div>
   <section class="runbar" id="runbar" aria-label="Fortschritt F9" hidden>
     <ol class="phases" id="runPh" aria-label="Ablauf"></ol>
@@ -632,7 +649,7 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   </aside>
 </main>
 <footer class="sfoot">
-  <p>Rucksack-Rechner · Musketier Software · musketier.net · inoffizielles Werkzeug für Deadly Days: Roadtrip<span id="footV"></span></p>
+  <p>Rucksack-Rechner · Musketier Software · musketier.net · inoffizielles Werkzeug für Deadly Days: Roadtrip<span id="footV"></span> · <button type="button" class="linkbtn" id="newsBtn">Was ist neu · letzte Läufe</button></p>
   <p class="legal">Deadly Days: Roadtrip © Pixelsplit Games GmbH (Publisher Sidekick Publishing). Spielnamen, Item-Symbole und Werte gehören ihren Rechteinhabern. Inoffiziell, keine Verbindung zu Pixelsplit oder Sidekick Publishing.</p>
 </footer>
 
@@ -1416,6 +1433,15 @@ function drawVoid() {            // Pflicht im Rucksack: angehakte Items bleiben
     `aria-pressed="${x.must ? 'true' : 'false'}" title="${esc(x.n)}">${icon(x.id, '')}<span>${esc(x.n)}</span>` +
     `<small>${x.where === 'bag' ? 'im Rucksack' : 'im Lager'}${x.model ? '' : ' · Wirkung unbekannt'}</small></button>`).join(''));
 }
+function drawDiag() {           // genaue Diagnose: was klappt, was nicht, welche Einstellung
+  const d = S && S.diag, show = !!(d && !d.ok);
+  $('diagBan').hidden = !show;
+  if (!show) return;
+  setH('diagSum', `⚠ Was nicht klappt: ${esc(d.cause)}${d.fix ? ' – ' + esc(d.fix) : ''}`);
+  setH('diagList', d.rows.map(r => `<li class="${r.ok === true ? 'ok' : r.ok === false ? 'no' : 'info'}"><span><b>${esc(r.label)}</b>` +
+    `${r.detail ? `<small>${esc(r.detail)}</small>` : ''}</span></li>`).join('') +
+    '<li class="act"><span><button type="button" class="btn small" id="diagAgain">Neu prüfen</button></span></li>');
+}
 function drawDoubtBan() {       // Erkennung gestoert: F9 baut nicht, das muss man sofort sehen
   const d = S && S.doubt;
   $('doubtBan').hidden = !d;
@@ -1895,7 +1921,7 @@ function apply(st, force) {
     rk(s), s.plan_only, s.preview ? [s.preview.id, s.preview.stale] : null]) : '';
   const liveKey = lk(S);
   S = st;
-  drawStatus(); trackScore(); drawMode(); drawRun(); drawSetup(); drawTips(); drawScaleBan(); drawDoubtBan(); drawVoid();
+  drawStatus(); trackScore(); drawMode(); drawRun(); drawSetup(); drawTips(); drawScaleBan(); drawDoubtBan(); drawDiag(); drawVoid();
   if (!st.views) drawBags();                                 // Leerzustand: Haken der drei Schritte live
   if (st.rev !== lastRev || force) { lastRev = st.rev; draw(); drawFix(); drawSettings(); }
   else if (liveKey !== lk(st)) { drawLive(); drawBags(); drawSteps(); drawLager(); }
@@ -1922,6 +1948,14 @@ $('scan').addEventListener('click', e => post('/scan', {sweep: true}, e.currentT
 $('build').addEventListener('click', e => post('/build', {}, e.currentTarget));   // „Nur planen“: Server zeigt nur die Liste
 $('f9Mode').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (b.dataset.m === 'plan') !== !!(S && S.plan_only)) post('/plan_only', {on: b.dataset.m === 'plan'}, b); });
 document.addEventListener('click', onRunAct);
+document.addEventListener('click', e => { const b = e.target.closest('#diagAgain'); if (b) post('/diagnose', {}, b); });
+$('newsBtn').addEventListener('click', () => {
+  fetch('/news').then(r => r.json()).then(n => {
+    const runs = n.runs && n.runs.length ? n.runs.map(t => `<pre>${esc(t)}</pre>`).join('') : '<p class="mute">Noch kein F9-Lauf gespeichert.</p>';
+    setH('newsBody', `<h3>Letzte F9-Läufe (neuester oben, höchstens 3)</h3>${runs}<h3>Was ist neu</h3><pre>${esc(n.changelog || '')}</pre>`);
+    $('newsDlg').showModal();
+  }).catch(() => { $('status').textContent = 'Änderungsliste nicht geladen.'; });
+});
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-must]');
   if (b) post('/must', {id: b.dataset.must, must: b.getAttribute('aria-pressed') !== 'true'}, b);
@@ -2044,5 +2078,6 @@ poll();
 setInterval(poll, 1000);
 }
 </script>
+<dialog class="news" id="newsDlg" aria-labelledby="newsH"><h2 id="newsH">Was ist neu · letzte F9-Läufe</h2><div id="newsBody"></div><form method="dialog"><button class="btn small">Schließen</button></form></dialog>
 </body>
 </html>

@@ -25,6 +25,13 @@ Spieldaten kommen aus deinem eigenen Spiel, das Programm ist freie Software.
   sind von selbst angehakt und werden nicht mehr ausgeräumt. Liegt die Leere im Spiel, klappt die Karte auf und
   alles, was schon im Rucksack ist, bleibt drin (sonst räumte der Rechner für leere Felder aus); passt die Leere dann
   nicht dazu, bleibt sie im Lager. Die Wahl wird gespeichert.
+- Andere Auflösungen werden jetzt automatisch umgerechnet (vorher von Hand einzuschalten): 2560×1440, 3840×2160 usw.
+  funktionieren ohne Umstellen. Bei 1920×1080 ändert sich nichts.
+- Genaue Diagnose: Klappt F8/F9 nicht, zeigt ein roter Kasten oben jede Stufe mit ✓/✗ – Spiel gefunden, Fenstermodus,
+  Auflösung und Monitor, Windows-Skalierung, Aufnahme, Lagerspalte, Lagerkopf, Rucksack, Items, Lagerzähler, Schrott –
+  und beim ersten ✗, was zu tun ist. „Neu prüfen“ prüft ohne Maus.
+- „Was ist neu · letzte Läufe“ unten: diese Änderungsliste und die letzten 3 F9-Läufe (logs\letzte_laeufe.txt) mit
+  jeder Aktion auf Deutsch (verkauft, aufgewertet, verschoben …).
 - Ausgerissenes Auge wirkt jetzt im Modell: markierte Waffen +100 % Krit-Chance. Krit-Chance über 100 % zählt weiter
   (weitere Krit-Stufen), weniger Reichweite kostet keinen Schaden (laut Community-Wiki, Kampfseite).
 - Dicht belegter Rucksack mit abgesetztem Teil wird wieder ganz erkannt (vorher falsches Raster, unbekannte Items).

@@ -132,9 +132,10 @@ class ServerScaleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(S, 'PREFS_FILE', os.path.join(d, 'e.json')):
             app = S.App()
             try:
-                self.assertEqual(app.state()['scale']['mode'], 'aus')        # Standard: aus
+                self.assertEqual(app.state()['scale']['mode'], 'auto')       # Standard: umrechnen
                 with self.assertRaises(ValueError):
                     app.set_scale_mode('an')
+                app.set_scale_mode('aus')
                 app.set_scale_mode('auto')
                 self.assertEqual(AC.scale_mode(), 'auto')
                 with open(os.path.join(d, 'e.json'), encoding='utf-8') as f:
@@ -147,13 +148,13 @@ class ServerScaleTest(unittest.TestCase):
                 AC.set_scale_mode('aus')
                 app.shutdown()
 
-    def test_broken_prefs_fall_back_to_off(self):
+    def test_broken_prefs_fall_back_to_default(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(S, 'PREFS_FILE', os.path.join(d, 'e.json')):
             with open(os.path.join(d, 'e.json'), 'w', encoding='utf-8') as f:
                 f.write('{"scale_mode": "zoom"}')
             app = S.App()
             try:
-                self.assertEqual(app.scale_mode, 'aus')
+                self.assertEqual(app.scale_mode, 'auto')
             finally:
                 app.shutdown()
 

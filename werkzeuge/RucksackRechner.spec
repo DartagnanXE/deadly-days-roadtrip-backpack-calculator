@@ -8,7 +8,8 @@ WRITABLE = {'nie_verkaufen.json', 'werkbank.json', 'anbau_verboten.json', 'build
             'zielwaffen.json', 'items_aus.json', 'spielort.json', 'leere.json'}   # entstehen zur Laufzeit, nicht einpacken
 # Spieldaten nie einpacken: der Rechner liest sie beim Spieler aus (daten/spiel/); alte Lage direkt in daten/
 GAME_DATA = {'spiel', 'icons', 'items.json', 'data.json', 'fd_values.json', 'weapons.json', 'selectors.json'}
-datas = [(os.path.join(ROOT, 'rechner', 'web', 'plan.html'), os.path.join('rechner', 'web'))]
+datas = [(os.path.join(ROOT, 'rechner', 'web', 'plan.html'), os.path.join('rechner', 'web')),
+         (os.path.join(ROOT, 'CHANGELOG.md'), '.')]   # „Was ist neu“ in der App
 for name in sorted(os.listdir(os.path.join(ROOT, 'daten'))):
     src = os.path.join(ROOT, 'daten', name)
     if name in WRITABLE or name in GAME_DATA or name.endswith('.tmp'):
