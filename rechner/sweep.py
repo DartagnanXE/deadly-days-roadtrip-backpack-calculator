@@ -127,6 +127,11 @@ class Sweep:
         Einlagern) und True zurueckgeben (neu lesen)."""
         if self._missing(res) <= STASH_SLACK:
             return False
+        if self.stopped():                                 # F10 gilt sofort, auch hier
+            raise Aborted('Gestoppt')
+        hwnd = self.game_hwnd()
+        if hwnd is None or _u32.GetForegroundWindow() != hwnd:   # nur ins Spiel klicken, nie woandershin
+            raise Aborted('Lager nicht lesbar und Spiel nicht im Vordergrund – Item am Zeiger selbst ablegen, dann F8')
         from . import mouse
         g = res['grid']
         x, y = self.to_screen(g['x0'] - DROP_LEFT * g['pitch'], g['y0'] + 6 * g['pitch'])
@@ -162,8 +167,8 @@ class Sweep:
             if res is None:
                 raise Aborted(why or 'Inventar nach dem Ablegen nicht sichtbar')
             view = res.get('stash_view')
-            if view is None and self._missing(res) > STASH_SLACK:
-                lc = res.get('lager_count')
+            if view is None and (self._missing(res) > STASH_SLACK or not res.get('lager_count')):
+                lc = res.get('lager_count') or ('?',)
                 raise Aborted(f'Lager nicht lesbar: Spiel zeigt {lc[0]}, erkannt {len(res.get("stash") or [])} – '
                               'hängt ein Item am Mauszeiger oder verdeckt etwas die Lagerleiste?')
         if view is None:                                   # keine Leiste: alles ist schon sichtbar

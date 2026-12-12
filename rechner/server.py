@@ -1662,11 +1662,13 @@ class App:
         except sweep.Aborted as e:
             LOG.warning('F8-Durchlauf abgebrochen: %s', e)
             self.sweep_error = str(e)
+            self.last_sweep = None                       # alter Stand gilt nicht mehr als frisch (F9 scannt neu)
             self._set_sweep(f'Abgebrochen: {e}')
             return self._set_status(f'Durchlauf abgebrochen: {e}')
         except Exception as e:  # Fremdcode/Windows-API: sichtbar machen, Server laeuft weiter
             LOG.exception('Durchlauf fehlgeschlagen')
             self.sweep_error = str(e)
+            self.last_sweep = None
             self._set_sweep(f'Fehler: {e}')
             return self._set_status(f'Durchlauf fehlgeschlagen: {e}')
         finally:
@@ -1777,7 +1779,11 @@ class App:
         same = cur is not None and _signature(cur) == _signature(board) and not (scrap_new and _has_chest(board))
         if same:                                         # gleiche Anordnung, aber andere Unsicher-Markierungen:
             carried = carry_unsure(cur.get('items') or [], board.get('items') or [])   # neu rechnen (Pruefkarte)
-            same = [bool(i.get('unsure')) for i in carried] == [bool(i.get('unsure')) for i in cur.get('items') or []]
+            flags = lambda lst: [(bool(i.get('unsure')), bool(i.get('disabled'))) for i in lst]   # noqa: E731
+            # auch „abgeschaltet“ zaehlt: ein Item, das grau wird, ohne sich zu bewegen, braucht den Verkaufsschutz
+            same = flags(carried) == flags(cur.get('items') or []) and \
+                [bool(i.get('disabled')) for i in board.get('items') or []] == \
+                [bool(i.get('disabled')) for i in cur.get('items') or []]
         with self.lock:                                  # Inventar erkannt: ALTE Fehlerdiagnose gilt nicht mehr;
             if not keep_diag and getattr(self, 'diag', None) and not self.diag['ok']:   # die frische des Scans bleibt
                 self.diag = None
@@ -2250,12 +2256,14 @@ class App:
         return (tuple(sorted(str(c) for c in item.get('cells') or [])), str(orig_id))
 
     def _remember_corrections(self, board):
-        for it in board.get('items') or []:
-            if isinstance(it, dict) and it.get('corrected_from'):
-                if not shape_fits(it.get('id'), it.get('cells') or []):
-                    raise ValueError(f'Berichtigung passt nicht: {M.item_name(it.get("id"))} hat eine andere Form '
-                                     f'als die Felder {" ".join(map(str, it.get("cells") or []))} – nichts übernommen')
-                self.corrections[self._corr_key(it, it['corrected_from'])] = (it.get('id'), it.get('r'))
+        """Erst alle Berichtigungen pruefen, dann alle uebernehmen (nie teilweise)."""
+        corr = [it for it in board.get('items') or [] if isinstance(it, dict) and it.get('corrected_from')]
+        for it in corr:
+            if not shape_fits(it.get('id'), it.get('cells') or []):
+                raise ValueError(f'Berichtigung passt nicht: {M.item_name(it.get("id"))} hat eine andere Form '
+                                 f'als die Felder {" ".join(map(str, it.get("cells") or []))} – nichts übernommen')
+        for it in corr:
+            self.corrections[self._corr_key(it, it['corrected_from'])] = (it.get('id'), it.get('r'))
 
     def _apply_corrections(self, board):
         """Korrektur bleibt, solange an derselben Stelle dasselbe Symbol erkannt wird."""

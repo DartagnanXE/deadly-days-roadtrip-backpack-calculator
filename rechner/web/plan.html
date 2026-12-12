@@ -940,6 +940,7 @@ function drawLager() {
   const seen = !info.scrolling || info.complete;
   const miss = seen && g != null && g > cnt ? g - cnt : 0;
   const msg = !seen ? '⚠ Nicht alles erfasst – F8 drücken'
+    : miss > 3 ? `⚠ ${miss} Teile nicht erkannt – F9 baut so nicht. Hängt ein Item am Mauszeiger? Ablegen, dann F8`
     : miss ? `⚠ ${miss} ${miss === 1 ? 'Teil' : 'Teile'} nicht erkannt – F9 lässt ${miss === 1 ? 'es' : 'sie'} liegen und hält Platz frei`
     : '✓ Alles erfasst';
   const head = V.stash.length || cnt ? `<p class="lempty">${msg}${g != null ? ` · Spiel zeigt ${g}` : ''}</p>` : '';
@@ -1601,7 +1602,15 @@ function drawFix() {
   setH('fixHint', nu ? `<p>⚠ ${nu} ${nu === 1 ? 'Item' : 'Items'} unsicher erkannt.</p><button type="button" class="btn small" data-open="fixC">Prüfen</button>` : '');
   $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : rows.length ? 'Links der echte Ausschnitt aus dem Spiel. Stimmt es, „Bestätigen“; sonst richtiges Item und Seltenheit wählen. Fahr über eine Zeile: Das Item leuchtet im Rucksack.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
   const opts = sel => CAT.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.n)}</option>`).join('');
-  $('fix').innerHTML = rows.map(it => {
+  const rawOf = cells => {                                  // echter Board-Eintrag mit genau diesen Feldern
+    const want = cells.slice().sort().join(' ');
+    return src.find(x => (x.cells || []).map(String).sort().join(' ') === want);
+  };
+  $('fix').innerHTML = rows.map(v => {
+    // Vorgaben aus dem ECHTEN Stand, nicht aus der Plan-Ansicht (die zeigt Seltenheiten nach geplanten Aufwertungen;
+    // „Bestaetigen“ wuerde sonst die geplante Seltenheit als vorhandene speichern)
+    const raw = rawOf(v.c.map(cn)) || {};
+    const it = {...v, id: raw.id || v.id, r: raw.r || v.r, n: raw.id ? (catOf(raw.id).n || v.n) : v.n};
     const lad = catOf(it.id).lad || Object.keys(RN);
     const cells = it.c.map(cn), why = it.disabled ? ' · vom Spiel abgeschaltet (grau)' + (it.unsure ? ', Seltenheit nicht sichtbar' : '') : '';
     return `<li data-k="${it.k}" data-cells="${esc(cells.join(' '))}"${it.disabled && !it.unsure ? ' class="off"' : ''}>` +

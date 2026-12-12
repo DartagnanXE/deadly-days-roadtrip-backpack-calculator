@@ -42,9 +42,11 @@ class StashGapTest(unittest.TestCase):
     def test_sweep_without_bar_but_hidden_items_drops_and_aborts(self):
         sw = SW.Sweep.__new__(SW.Sweep)
         sw.to_screen = lambda x, y: (x, y)
+        sw.stopped, sw.game_hwnd = (lambda: False), (lambda: 1)
         res = {'grid': {'x0': 700, 'y0': 147, 'pitch': 66}, 'stash': [{}] * 8, 'lager_count': (28, 14)}
         with mock.patch('rechner.mouse.place') as place, mock.patch('rechner.mouse.hold') as hold, \
-                mock.patch.object(SW.time, 'sleep'):
+                mock.patch.object(SW.time, 'sleep'), mock.patch.object(SW, '_u32', create=True) as u32:
+            u32.GetForegroundWindow.return_value = 1
             self.assertTrue(sw._hidden_by_cursor(res))
         place.assert_called_once()
         x, _ = place.call_args[0]
@@ -52,6 +54,9 @@ class StashGapTest(unittest.TestCase):
         hold.assert_called_once()
         ok = {**res, 'stash': [{}] * 28}
         self.assertFalse(sw._hidden_by_cursor(ok))                       # alles sichtbar: nichts tun
+        sw.stopped = lambda: True
+        with self.assertRaises(SW.Aborted):                              # F10: nie mehr klicken
+            sw._hidden_by_cursor(res)
 
 
 class UnsureMergeTest(unittest.TestCase):
@@ -67,3 +72,80 @@ class UnsureMergeTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ZweitmeinungRunde5Test(unittest.TestCase):
+    """GPT-Zweitmeinung 12.12. 23:32 zum Bugwellen-Commit."""
+
+    def setUp(self):
+        self.app = S.App(quick_s=0.3, deep_s=0.3, procs=1)
+
+    def tearDown(self):
+        self.app.shutdown()
+
+    def test_build_plan_blocks_big_gap(self):
+        self.app.views = {'optimal': {'items': [], 'stash': []}, 'jetzt': {'items': [], 'stash': []}}
+        self.app.board = {'items': [], 'stash': [],
+                          'stash_info': dict(count=9, game_count=26, scrolling=True, complete=True)}
+        with self.assertRaisesRegex(ValueError, 'nicht vollständig gelesen'):
+            self.app.build_plan()
+
+    def test_corrections_all_or_nothing(self):
+        board = {'items': [{'id': 'Gem', 'r': 'Epic', 'cells': ['A1'], 'corrected_from': 'Dart'},
+                           {'id': 'Magnet', 'r': 'Epic', 'cells': ['B1', 'C1', 'B2', 'C2'], 'corrected_from': 'HealthKit'}]}
+        with self.assertRaises(ValueError):
+            self.app._remember_corrections(board)
+        self.assertEqual(self.app.corrections, {})                    # auch die gueltige erste nicht
+
+    def test_turning_grey_in_place_updates_board(self):
+        base = {'grid': {'cols': 6, 'rows': 6}, 'cells_usable': ['A1', 'B1'],
+                'items': [{'id': 'Magnet', 'r': 'Epic', 'cells': ['A1'], 'rot': 0}], 'stash': []}
+        self.app.apply_detection(base)
+        grey = {**base, 'items': [{'id': 'Magnet', 'r': 'Epic', 'cells': ['A1'], 'rot': 0, 'disabled': True,
+                                   'unsure': True}]}
+        self.app.apply_detection(grey)
+        self.assertTrue(self.app.board['items'][0].get('disabled'))   # Verkaufsschutz greift
+
+    def test_failed_sweep_invalidates_fresh_state(self):
+        self.app.last_sweep = 123.0
+        fake = mock.Mock()
+        fake.Aborted = SW.Aborted
+        fake.Sweep.return_value.run.side_effect = SW.Aborted('Lager nicht lesbar')
+        with mock.patch.dict(sys.modules, {'rechner.sweep': fake, 'rechner.autocap': mock.Mock()}):
+            self.app.sweep_scan()
+        self.assertIsNone(self.app.last_sweep)
+
+
+class SweepRunGapTest(unittest.TestCase):
+    """Sweep.run: keine Leiste + Luecke -> ablegen und neu lesen; bleibt die Luecke (oder fehlt die Zahl): Abbruch."""
+
+    def _sweep(self, second):
+        sw = SW.Sweep.__new__(SW.Sweep)
+        sw.to_screen = lambda x, y: (x, y)
+        sw.stopped = lambda: False
+        sw.game_hwnd = lambda: 1
+        first = {'grid': {'x0': 700, 'y0': 147, 'pitch': 66}, 'stash': [{}] * 8, 'lager_count': (28, 14), 'items': []}
+        shots = iter([first, second])
+        sw.capture = lambda: (object(), 'ok')
+        return sw, shots
+
+    def _run(self, second):
+        sw, shots = self._sweep(second)
+        with mock.patch.object(SW, '_ON_WINDOWS', True), mock.patch.object(SW, '_u32', create=True) as u32, \
+                mock.patch.object(SW.DI, 'detect', side_effect=lambda img: next(shots)), \
+                mock.patch('rechner.mouse.place'), mock.patch('rechner.mouse.hold'), mock.patch.object(SW.time, 'sleep'):
+            u32.GetForegroundWindow.return_value = 1
+            return sw.run()
+
+    def test_gap_stays_aborts(self):
+        with self.assertRaisesRegex(SW.Aborted, 'nicht lesbar'):
+            self._run({'grid': {'x0': 700, 'y0': 147, 'pitch': 66}, 'stash': [{}] * 8, 'lager_count': (28, 14)})
+
+    def test_missing_count_after_drop_aborts(self):
+        with self.assertRaisesRegex(SW.Aborted, 'nicht lesbar'):
+            self._run({'grid': {'x0': 700, 'y0': 147, 'pitch': 66}, 'stash': [{}] * 8})
+
+    def test_recovered_after_drop(self):
+        ok = {'grid': {'x0': 700, 'y0': 147, 'pitch': 66}, 'stash': [{}] * 14, 'lager_count': (14, 14), 'items': []}
+        res, _ = self._run(ok)
+        self.assertEqual(len(res['stash']), 14)

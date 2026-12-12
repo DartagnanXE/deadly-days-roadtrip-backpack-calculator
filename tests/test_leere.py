@@ -90,7 +90,7 @@ class RippedEyeTest(unittest.TestCase):
         self.assertAlmostEqual(b['scope'], -0.75)
 
     def test_unmodelled_items_known(self):
-        self.assertFalse(M.has_model_effect('Radar'))
+        self.assertFalse(M.has_model_effect('PlasmaHand'))   # Radar zaehlt seit 12.12. als Nutzen
         self.assertTrue(M.has_model_effect('LMG') and M.has_model_effect('HealthKit'))
 
 

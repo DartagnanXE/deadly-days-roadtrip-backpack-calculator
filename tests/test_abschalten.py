@@ -166,3 +166,18 @@ class DeadTargetTest(unittest.TestCase):
                 if found >= 5:
                     break
         self.assertGreaterEqual(found, 5)
+
+
+class SurvivalItemsTest(unittest.TestCase):
+    """Live 12.12.: Verdorbenes Herz (Speziell, 2x2, max. Leben x2) zaehlte 0 und kaeme nie aus dem Lager."""
+
+    def test_heart_and_friends_count_as_utility(self):
+        for iid in ('RottenHeart', 'Pizza', 'GhostSheet', 'ZombieBloodBag', 'Surfboard', 'LotteryTicket'):
+            self.assertTrue(M.has_model_effect(iid), iid)
+            self.assertTrue(M.is_utility(iid), iid)
+
+    def test_heart_raises_score(self):
+        gun = {'id': 'Pistol', 'r': 'Rare', 'cells': ['G9', 'H9']}
+        with_heart, _, _ = evaluate([gun, {'id': 'RottenHeart', 'r': 'Special', 'cells': ['A1', 'B1', 'A2', 'B2']}])
+        without, _, _ = evaluate([gun])
+        self.assertGreater(with_heart, without)

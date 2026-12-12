@@ -84,6 +84,11 @@ ARMOR_FD = {'BodyArmor': 'FD_BodyArmor_Armor', 'HeavyBoots': 'FD_HeavyBoots_Armo
 # Spritze (Syringe) nicht mehr hier: eigenes Gewicht w_lifesteal (lifesteal_factor).
 UTILITY_IDS = {'HealthKit', 'Bandage', 'BloodBag', 'ShieldGenerator', 'Magnet', 'UtilityBelt',
                'TrooperHelmet', 'Socks', 'Rollerblades', 'Coffee', 'Spring'}
+# Ohne Schadenswert, bisher ganz ohne Wirkung im Modell (live 12.12.: Verdorbenes Herz angefragt): Ueberleben,
+# Wirtschaft, Bewegung. Pauschal als Nutzen (NEEDS_REVIEW: genauer Wert). Mechanik-Items (Plasmahand, Blutige Hand,
+# WLAN-Repeater, Handspiegel, Hammer, Warnlampe, Boxhandschuh, Gluecksklee) brauchen eigene Regeln, nicht hier.
+UTILITY_IDS |= {'RottenHeart', 'Pizza', 'GhostSheet', 'ZombieBloodBag', 'EmptyBloodBag', 'Surfboard',
+                'LotteryTicket', 'Radar', 'SmallPresent', 'LongPresent'}
 UTILITY_TAGS = {'Armor', 'Footwear', 'Food'}
 
 
@@ -732,8 +737,8 @@ def has_model_effect(item_id: str) -> bool:
     if item_id not in ITEMS:
         return False
     r = ITEMS[item_id]['rarity_min'] or 'Common'
-    if is_weapon(item_id):
-        return weapon_base(item_id, r) is not None
+    if is_weapon(item_id) and weapon_base(item_id, r) is not None:
+        return True                                      # Waffe ohne Kampfdaten (z. B. Pizza, Orbiter): weiter pruefen
     if (item_id in THROW_IV or item_id in TRIGGER_IV or item_id in ARMOR_FD or item_id in HEAL_IDS
             or is_utility(item_id) or item_id in (CHEST, GEAR, VOID, 'ShieldGenerator', 'RobotArm')):
         return True

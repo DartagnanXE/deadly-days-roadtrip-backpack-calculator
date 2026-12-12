@@ -674,7 +674,7 @@ class VoidKeepTest(unittest.TestCase):
              'stash': [{'id': 'Void', 'r': 'Super'}, {'id': 'Grenade', 'r': 'Rare'}, {'id': 'Grenade', 'r': 'Epic'}]}
 
     def test_without_void_only_unmodelled_items(self):
-        b = {'items': [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1']}, {'id': 'Radar', 'r': 'Rare', 'cells': ['B1']}],
+        b = {'items': [{'id': 'LMG', 'r': 'Epic', 'cells': ['A1']}, {'id': 'PlasmaHand', 'r': 'Ultimate', 'cells': ['B1']}],
              'stash': []}
         out = S.with_must(b, {})
         self.assertEqual([i.get('must') for i in out['items']], [None, True])
