@@ -691,6 +691,7 @@ const SET_TXT = {
   w_armor: ['Wichtigkeit Panzerung', 'Wie stark Schutz zählt: Panzerung (Körperpanzer 2/4/6, Schwere Stiefel 1/2/4) plus Schild-Reparaturen. Wertung (1 + Schutz) hoch diesem Wert. Beachte: jede Panzerung kostet im Spiel 3 % Tempo. 0 = aus.'],
   regen_window: ['Wichtigkeit Schild-Regeneration', 'Wie viele Kampfminuten die Reparaturen des Schildgenerators zählen (Epic alle 10 s, Super alle 5 s; nur mit markierten Panzer-Items, Grenze = Anzahl × 1 bzw. × 2). 0 = Regeneration egal.'],
   w_heal: ['Wichtigkeit Heilung', 'Je Heil-Item (Erste-Hilfe-Kit, Verband, Blutbeutel) im Rucksack (0,05 = +5 %). 0 = aus.'],
+  sheriff_reload: ['Sheriffstern: Nachladedauer −', 'Wert aus dem Tooltip des Sheriffsterns (wächst mit deinem Charakterlevel, 0,5 % je Level): 181,5 % = 1,815. Zusätzlich zählt der Rechner die 6 Nachladekugeln (ein volles Magazin je Nachladen) immer mit.'],
   w_lifesteal: ['Spritze/Lebensraub auf stärkste Waffe', 'Markiert die Spritze deine stärkste ausgerüstete Waffe, zählt der Plan (1 + Wert) mehr (0,5 = +50 %); auf einer schwächeren Waffe oder einem Wurf-Item nur ein Fünftel davon. Das −50 % MAX. LEBEN der Spritze wird nicht abgezogen. 0 = aus.']};
 const OPS = {sell: 'Verkaufen', to_lager: 'Ins Lager legen', expansion: 'Erweiterung anlegen', place: 'Setzen',
   move_bag: 'Verschieben', merge: 'Aufwerten'};
@@ -771,7 +772,7 @@ function itemHtml(it, V, G, ctx) {
 }
 
 function overlay(V, G, ctx) {
-  const wk = new Set(V.weapons.map(w => w.k)), showAll = true;   // Verbindungen immer zeigen (Leon 12.12.)
+  const wk = new Set(V.weapons.map(w => w.k)), showAll = true;   // Verbindungen immer zeigen (Spielerwunsch 12.12.)
   const by = new Map(V.items.map(i => [i.k, i]));
   const ctr = k => { const it = by.get(k); if (!it) return null; const n = it.c.length; return [it.c.reduce((a, p) => a + p[0], 0) / n + .5, it.c.reduce((a, p) => a + p[1], 0) / n + .5]; };
   const rect = ([x, y], fill, stroke, cls) => x < G.ox || y < G.oy || x >= G.ox + G.cols || y >= G.oy + G.rows ? '' :
@@ -943,7 +944,7 @@ function drawLager() {
     : miss > 3 ? `⚠ ${miss} Teile nicht erkannt – F9 baut so nicht. Hängt ein Item am Mauszeiger? Ablegen, dann F8`
     : miss ? `⚠ ${miss} ${miss === 1 ? 'Teil' : 'Teile'} nicht erkannt – F9 lässt ${miss === 1 ? 'es' : 'sie'} liegen und hält Platz frei`
     : '✓ Alles erfasst';
-  const head = V.stash.length || cnt ? `<p class="lempty">${msg}${g != null ? ` · Spiel zeigt ${g}` : ''}</p>` : '';
+  const head = V.stash.length || cnt || miss ? `<p class="lempty">${msg}${g != null ? ` · Spiel zeigt ${g}` : ''}</p>` : '';
   $('lagerBody').innerHTML = head + (groups.map(([t, tiles]) => `<div class="lgrp"><h3>${esc(t)} (${tiles.length})</h3><div class="lgrid">${tiles.join('')}</div></div>`).join('') || '<p class="lempty">Lager leer.</p>') +
     (isPlan && lagerPlan(V).over ? `<p class="lempty">⚠ ${lagerPlan(V).over} mehr fest behalten, als Platz ist.</p>` : '') +
     (S.target_warning ? `<p class="lempty gap-t">⚠ ${esc(S.target_warning)}</p>` : '');
@@ -1266,7 +1267,7 @@ function stepDetail(s) {
 function drawRun() {
   const {R, P} = runOrPlan();
   // Leiste oben nur, solange F9 laeuft (oder danach noch nach besserer Anordnung gesucht wird). Das Ergebnis steht
-  // oben rechts (Vorher -> nachher, Knopf „Letzter Lauf“) und in den Umbau-Schritten: nicht doppelt (Leon 12.12.).
+  // oben rechts (Vorher -> nachher, Knopf „Letzter Lauf“) und in den Umbau-Schritten: nicht doppelt (Spielerwunsch 12.12.).
   const live = !!(R && (R.active || (S && S.deep && S.deep.busy)));
   $('runbar').hidden = !live;
   if (live) drawRunBar(R);
@@ -1593,27 +1594,49 @@ function tipFor(target, ev) {
 const viewOfBoard = b => { if (!b || !S || !S.views) return null; return b.dataset.view === 'Jetzt' ? S.views.jetzt : S.views.optimal || S.views.jetzt; };
 
 /* ---------- Korrekturen ---------- */
+let fixStale = false;
+// Nur ganze Zahlen im erlaubten Bereich; sonst Hinweis am Feld statt still einen anderen Wert zu speichern
+function wholeOf(inp) {
+  const n = inp.valueAsNumber, lo = Number(inp.min), hi = Number(inp.max), ok = Number.isInteger(n) && n >= lo && n <= hi;
+  inp.setCustomValidity(ok ? '' : `Bitte eine ganze Zahl von ${lo} bis ${hi} eintragen.`);
+  if (!ok) { inp.reportValidity(); inp.addEventListener('input', () => inp.setCustomValidity(''), {once: true}); }
+  return ok ? n : null;
+}
 function drawFix() {
+  // Eingabe nie ueberschreiben: solange du in der Karte tippst, waehlst oder klickst, zeichnet die Hintergrundrechnung
+  // sie nicht neu („Bestaetigen“ gibt den Fokus frei)
+  const act = document.activeElement;
+  fixStale = !!(act && act.closest('#fix')) || !!document.querySelector('#fix :active');
+  if (fixStale) return;                                     // poll() holt das Zeichnen nach, sobald das Feld frei ist
   const J = S.views && S.views.jetzt, src = (S.board && S.board.items) || [];
-  const rows = J ? J.items.filter(it => it.unsure || it.unknown || it.disabled || (src[it.k] || {}).corrected_from) : [];
-  const nu = rows.filter(it => it.unsure || it.unknown).length;
-  $('fixC').hidden = !rows.length;
-  $('fixHint').hidden = !nu;
-  setH('fixHint', nu ? `<p>⚠ ${nu} ${nu === 1 ? 'Item' : 'Items'} unsicher erkannt.</p><button type="button" class="btn small" data-open="fixC">Prüfen</button>` : '');
-  $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : rows.length ? 'Links der echte Ausschnitt aus dem Spiel. Stimmt es, „Bestätigen“; sonst richtiges Item und Seltenheit wählen. Fahr über eine Zeile: Das Item leuchtet im Rucksack.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
-  const opts = sel => CAT.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.n)}</option>`).join('');
   const rawOf = cells => {                                  // echter Board-Eintrag mit genau diesen Feldern
     const want = cells.slice().sort().join(' ');
     return src.find(x => (x.cells || []).map(String).sort().join(' ') === want);
   };
-  $('fix').innerHTML = rows.map(v => {
+  const rows = J ? J.items.filter(it => it.unsure || it.unknown || it.disabled || (rawOf(it.c.map(cn)) || {}).corrected_from) : [];
+  const nu = rows.filter(it => it.unsure || it.unknown).length;
+  // Sheriffstern: Wirkung haengt am Charakterlevel (nicht im Bild ablesbar) -> einmal bestaetigen lassen, hier
+  const star = src.find(x => x.id === 'SherrifStar_Character');
+  const askLvl = !!star && S.char_level == null;            // dauerhaft im Server gemerkt
+  $('fixC').hidden = !rows.length && !askLvl;
+  $('fixHint').hidden = !nu && !askLvl;
+  const hint = [nu ? `${nu} ${nu === 1 ? 'Item' : 'Items'} unsicher erkannt` : '', askLvl ? 'Sheriffstern: Charakterlevel eintragen' : ''].filter(Boolean).join(' · ');
+  setH('fixHint', hint ? `<p>⚠ ${hint}.</p><button type="button" class="btn small" data-open="fixC">Prüfen</button>` : '');
+  $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : !rows.length && askLvl ? 'Alle Items erkannt. Für den Sheriffstern fehlt nur noch dein Charakterlevel.' : rows.length ? 'Links der echte Ausschnitt aus dem Spiel. Stimmt es, „Bestätigen“; sonst richtiges Item und Seltenheit wählen. Fahr über eine Zeile: Das Item leuchtet im Rucksack.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
+  const opts = sel => CAT.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.n)}</option>`).join('');
+  const lvl = S.char_level ?? 100;
+  const lvlRow = askLvl ? `<li data-lvl="1"><img class="shot" src="/crop/${(star.cells || []).join('-')}.png?v=${S.rev}" alt="Ausschnitt aus dem Spiel: Sheriffstern" loading="lazy">` +
+    `<div class="fixb"><span><b>Sheriffstern – Charakterlevel</b><small>Fahr im Spiel über den Stern: „Reduziert die Nachladedauer um X %“. Level = X ÷ 0,5 (181,5 % = 363). Wirkt auf Nachladen; die 6 Nachladekugeln zählen immer.</small></span>` +
+    `<div class="fixsel"><input type="number" min="0" max="1000" id="lvlIn" value="${lvl}" aria-label="Charakterlevel"><span class="mute">Level</span>` +
+    `<button type="button" class="btn small" data-act="lvl">Bestätigen</button></div></div></li>` : '';
+  $('fix').innerHTML = lvlRow + rows.map(v => {
     // Vorgaben aus dem ECHTEN Stand, nicht aus der Plan-Ansicht (die zeigt Seltenheiten nach geplanten Aufwertungen;
     // „Bestaetigen“ wuerde sonst die geplante Seltenheit als vorhandene speichern)
     const raw = rawOf(v.c.map(cn)) || {};
     const it = {...v, id: raw.id || v.id, r: raw.r || v.r, n: raw.id ? (catOf(raw.id).n || v.n) : v.n};
     const lad = catOf(it.id).lad || Object.keys(RN);
     const cells = it.c.map(cn), why = it.disabled ? ' · vom Spiel abgeschaltet (grau)' + (it.unsure ? ', Seltenheit nicht sichtbar' : '') : '';
-    return `<li data-k="${it.k}" data-cells="${esc(cells.join(' '))}"${it.disabled && !it.unsure ? ' class="off"' : ''}>` +
+    return `<li data-k="${it.k}" data-cells="${esc(cells.join(' '))}" data-was="${esc(raw.id + '|' + raw.r)}"${it.disabled && !it.unsure ? ' class="off"' : ''}>` +
       `<img class="shot" src="/crop/${cells.join('-')}.png?v=${S.rev}" alt="Ausschnitt aus dem Spiel: Felder ${esc(cells.join(' '))}" loading="lazy">` +
       `<div class="fixb"><span><b>${esc(it.n)}</b><small>${esc(cells.join(' '))}${it.conf != null ? ' · ' + Math.round(it.conf * 100) + ' %' : ''}${it.unknown ? ' · unbekannt' : ''}${why}</small></span>` +
       `<div class="fixsel"><select aria-label="Richtiges Item für ${esc(cells.join(' '))}" data-f="id">${opts(it.id)}</select>` +
@@ -1656,7 +1679,7 @@ function setPlus() {
     (W.suggest_plus ? `<p class="snote" style="color:var(--gold)">Im Spiel hat ein Aufwerten über Lila schon geklappt (${esc(rn(W.ok_max))}). Haken setzen?</p>` : '') + '</div>';
 }
 function setSliders() {
-  return '<div class="sec"><h3>Spielstil im Detail</h3>' + Object.entries(S.tunable || {}).map(([k, [lo, hi]]) =>
+  return '<div class="sec"><h3>Spielstil im Detail</h3>' + Object.entries(S.tunable || {}).filter(([k]) => k !== 'sheriff_reload').map(([k, [lo, hi]]) =>
     `<label class="row"><span>${esc((SET_TXT[k] || [k])[0])}</span><output id="o_${k}">${num(S.weights[k], 2)}</output>` +
     `<input type="range" min="${lo}" max="${hi}" step="${hi > 5 ? 0.5 : hi <= .2 ? 0.01 : 0.05}" value="${S.weights[k]}" data-w="${k}"><small>${esc((SET_TXT[k] || ['', ''])[1])}</small></label>`).join('') +
     '<p class="snote">Jede Änderung startet die Rechnung neu.</p></div>';
@@ -1674,6 +1697,7 @@ function setLager() {
   return `<div class="sec" id="sec-lager"><h3>Lager und Schrott</h3>` +
     row('Lagerplätze', `<input type="number" id="cap" min="0" max="50" value="${S.lager_cap ?? 5}">`, 'Liest der Scan aus dem Spiel. Nur ändern, wenn der Wert nicht stimmt.') +
     row('Schrott', `<input type="number" id="scrap" min="0" value="${S.scrap ?? ''}" placeholder="?">`, 'Liest der Scan aus dem Spiel. Eintragen, wenn er fehlt oder falsch ist; leer = wieder aus dem Spiel lesen.') +
+    row('Charakterlevel', `<input type="number" id="clevel" min="0" max="1000" value="${S.char_level ?? 100}">`, 'Für den Sheriffstern: Nachladedauer −0,5 % je Level (Tooltip zeigt z. B. 181,5 % = Level 363). Die 6 Nachladekugeln zählt der Rechner immer mit.') +
     row('Spieltag', `<input type="number" id="day" min="1" placeholder="z. B. 12">`, `Reparieren wird alle 8 Tage teurer. Jetzt: ×${(S.repair_mult || {}).n || 1} (${esc((S.repair_mult || {}).src || 'Standard')}). F9 misst den Faktor bei der ersten Reparatur selbst nach.`) + '</div>';
 }
 function setBuild() {
@@ -1966,6 +1990,7 @@ async function poll() {
     const r = await fetch('/state', {cache: 'no-store'});
     if (!r.ok) throw new Error('HTTP ' + r.status);
     apply(await r.json());
+    if (fixStale) drawFix();
   } catch (e) {
     errUntil = Date.now() + 8000; $('stat').classList.remove('quiet');
     $('status').textContent = 'Rechner nicht erreichbar. Läuft die App noch? Sonst neu starten.';
@@ -2112,6 +2137,7 @@ function onSetChange(e) {
   if (t.id === 'cap') return post('/lager', {cap: Math.max(0, Math.min(50, parseInt(t.value, 10) || 0))});
   if (t.id === 'scrap') { const n = parseInt(t.value, 10); return post('/scrap', {n: Number.isFinite(n) && n >= 0 ? n : null}); }
   if (t.id === 'day') { const d = parseInt(t.value, 10); if (Number.isFinite(d) && d >= 1) post('/day', {day: d}); return; }
+  if (t.id === 'clevel') { const L = wholeOf(t); if (L != null) post('/level', {level: L}); return; }
   if (t.dataset.st) {                                         // Meine Items: ein Zustand je Item
     const id = t.dataset.st; t.blur();
     return post('/item_state', {id, state: t.value}).then(() => refocusEx(`[data-st="${CSS.escape(id)}"]`));
@@ -2148,14 +2174,22 @@ document.addEventListener('focusin', e => {
 });
 document.addEventListener('error', e => { const img = e.target; if (img.tagName === 'IMG' && img.dataset.id && !badIcon.has(img.dataset.id)) { badIcon.add(img.dataset.id); draw(); drawSettings(); } }, true);
 $('fix').addEventListener('click', e => {
+  const lb = e.target.closest('button[data-act=lvl]');
+  if (lb) {                                                   // Sheriffstern-Level: speichern und neu rechnen
+    const L = wholeOf($('lvlIn'));
+    if (L != null) { lb.blur(); post('/level', {level: L}, lb); }
+    return;
+  }
   const b = e.target.closest('button[data-act=fix]'); if (!b || !S || !S.board) return;
+  b.blur();
   const li = b.closest('li');
   const id = li.querySelector('[data-f=id]').value, r = li.querySelector('[data-f=r]').value;
   // Ueber die FELDER zuordnen, nie ueber die Nummer: die Ansicht zaehlt nach den geplanten Aufwertungen, die Liste
   // im Board vorher (live 12.12.: „Bestaetigen“ machte den Erste-Hilfe-Kasten zum Magneten)
   const want = li.dataset.cells.split(' ').sort().join(' ');
   const hit = S.board.items.findIndex(it => (it.cells || []).map(String).sort().join(' ') === want);
-  if (hit < 0) { $('fixNote').textContent = 'Item hat sich inzwischen bewegt – F8 drücken, dann erneut prüfen.'; return; }
+  const cur = S.board.items[hit];                             // steht dort inzwischen ein anderes Item? Nie ueberschreiben
+  if (hit < 0 || cur.id + '|' + cur.r !== li.dataset.was) { drawFix(); $('fixNote').textContent = 'Item hat sich inzwischen bewegt – F8 drücken, dann erneut prüfen.'; return; }
   const items = S.board.items.map((it, i) => i === hit ? {...it, id, r, unsure: false, corrected_from: it.corrected_from || it.id} : it);
   post('/board', {...S.board, items}, b);
 });

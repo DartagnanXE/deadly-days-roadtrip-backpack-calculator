@@ -58,6 +58,19 @@ class StashGapTest(unittest.TestCase):
         with self.assertRaises(SW.Aborted):                              # F10: nie mehr klicken
             sw._hidden_by_cursor(res)
 
+    def test_stop_or_focus_loss_while_moving_prevents_click(self):
+        res = {'grid': {'x0': 700, 'y0': 147, 'pitch': 66}, 'stash': [{}] * 8, 'lager_count': (28, 14)}
+        for stops, fronts in (([False, True], [1, 1]), ([False, False], [1, 2])):   # vor / nach der Mausbewegung
+            sw = SW.Sweep.__new__(SW.Sweep)
+            sw.to_screen, sw.game_hwnd = (lambda x, y: (x, y)), (lambda: 1)
+            sw.stopped = mock.Mock(side_effect=stops)
+            with mock.patch('rechner.mouse.place'), mock.patch('rechner.mouse.hold') as hold, \
+                    mock.patch.object(SW.time, 'sleep'), mock.patch.object(SW, '_u32', create=True) as u32:
+                u32.GetForegroundWindow.side_effect = fronts
+                with self.assertRaises(SW.Aborted):
+                    sw._hidden_by_cursor(res)
+            hold.assert_not_called()
+
 
 class UnsureMergeTest(unittest.TestCase):
     def test_unsure_bag_items_never_merged(self):
@@ -68,10 +81,6 @@ class UnsureMergeTest(unittest.TestCase):
         board['items'][0]['unsure'] = False                             # Seltenheit bestaetigt: darf aufwerten
         _, merges = UP.plan(board)
         self.assertEqual(len(merges), 1)
-
-
-if __name__ == '__main__':
-    unittest.main()
 
 
 class ZweitmeinungRunde5Test(unittest.TestCase):
@@ -149,3 +158,7 @@ class SweepRunGapTest(unittest.TestCase):
         ok = {'grid': {'x0': 700, 'y0': 147, 'pitch': 66}, 'stash': [{}] * 14, 'lager_count': (14, 14), 'items': []}
         res, _ = self._run(ok)
         self.assertEqual(len(res['stash']), 14)
+
+
+if __name__ == '__main__':
+    unittest.main()

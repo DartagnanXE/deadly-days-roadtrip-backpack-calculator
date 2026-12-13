@@ -38,7 +38,7 @@ def weapon_dps(inst, wb, b, WG):
     clip = max(1, round(wb['clip'] * (1 + b['clip'])))
     rl = max(0.1, wb['reload'] * max(WG['min_reload_factor'], (1 + b['reload']) * (1 - min(b['yoyo'], 0.9))))
     pel = wb['pellets'] + b['fork']
-    dps = dmg * pel * clip / ((clip - 1) / aps + max(rl, 1 / aps)) * M._mult(b, WG)
+    dps = dmg * pel * clip * (1 + b['mags']) / ((clip - 1) / aps + max(rl, 1 / aps)) * M._mult(b, WG)
     if inst.id in ('RocketLauncher', 'PizzaLauncher'):
         dps *= WG['explosion_targets']
     need = max(1, int(round(wb["hands"] - b["dumb"])))

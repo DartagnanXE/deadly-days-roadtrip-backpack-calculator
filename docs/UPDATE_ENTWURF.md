@@ -1,6 +1,6 @@
 # Entwurf: Update per Knopfdruck (Patch ohne Neuinstallation)
 
-Stand 12.12.2026, vor Recherche-Abgleich und Sparring. Ziel (Leon): Version sichtbar; Knopf „Nach Update suchen";
+Stand 12.12.2026, vor Recherche-Abgleich und Sparring. Ziel: Version sichtbar; Knopf „Nach Update suchen";
 neue Version per Knopf einspielen, nur geänderte Dateien tauschen, kein Neuinstallieren, wenn möglich ohne Neustart;
 wasserdicht. Offline-Vorgabe bleibt: Netz nur auf Knopfdruck, nie automatisch.
 

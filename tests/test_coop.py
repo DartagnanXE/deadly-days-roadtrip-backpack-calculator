@@ -3,6 +3,7 @@ import json
 import os
 import random
 import unittest
+from unittest import mock
 
 from rechner import inceval as IE
 from rechner import model as M
@@ -22,13 +23,26 @@ def _place(rows):
 
 @unittest.skipUnless(os.path.exists(REF), 'Paritaets-Referenz fehlt')
 class ParityWithoutCoopTest(unittest.TestCase):
+    def setUp(self):
+        """Die Referenz ist aelter als die Sheriffstern-Nachladekugeln (13.12.): nur diese hier herausnehmen, alles
+        andere muss bitgleich bleiben."""
+        real = M._apply_link
+
+        def without_bullets(s, T, b, *rest):
+            what = real(s, T, b, *rest)
+            b['mags'] = 0
+            return 'Nachladen' if what == 'Nachladen + Nachladekugeln' else what
+        p = mock.patch.object(M, '_apply_link', without_bullets)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_bit_identical_to_reference(self):
         with open(REF, encoding='utf-8') as f:
             ref = json.load(f)
         n = 0
         for name, case in ref.items():
             st = M.load_board(case['board'])
-            wg = M.make_weights(None)
+            wg = M.make_weights({'sheriff_reload': 0.05})     # Referenz kannte den Stern nur mit fest -5 %
             for row in case['rows']:
                 got = json.loads(json.dumps(_snap(st['insts'], _place(row['place']), st['cellset'], wg)))
                 self.assertEqual(got, row['ref'], name)

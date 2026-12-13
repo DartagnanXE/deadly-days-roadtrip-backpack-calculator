@@ -138,6 +138,8 @@ class Sweep:
         LOG.warning('Lager: %d Items mehr gezaehlt als sichtbar, keine Leiste – lege moegliches Item am Zeiger ab',
                     self._missing(res))
         mouse.place(x, y)
+        if self.stopped() or _u32.GetForegroundWindow() != hwnd:   # waehrend der Mausbewegung kann F10 kommen
+            raise Aborted('Gestoppt, bevor geklickt wurde')
         mouse.hold('left', 0.08)
         time.sleep(0.4)
         return True

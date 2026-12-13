@@ -8,6 +8,8 @@ import threading
 import time
 import types
 import unittest
+import urllib.error
+import urllib.request
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -292,9 +294,6 @@ class UpdateRestartLockTest(unittest.TestCase):
                     self.app.update_action('download', {})
             finally:
                 self.app._update_lock.release()
-
-if __name__ == '__main__':
-    unittest.main()
 
 
 class F9FlowTest(unittest.TestCase):
@@ -756,7 +755,7 @@ class RepairMultTest(unittest.TestCase):
 
 
 class CropTest(unittest.TestCase):
-    """Pruefkarte: echter Ausschnitt der letzten Spielaufnahme je Item (Wunsch Leon 12.12.)."""
+    """Pruefkarte: echter Ausschnitt der letzten Spielaufnahme je Item (Spielerwunsch 12.12.)."""
 
     def test_crop_of_cells(self):
         import io
@@ -781,3 +780,75 @@ class CropTest(unittest.TestCase):
         for bad in ('/crop/../x.png', '/crop/a1.png', '/crop/A1;rm.png', '/crop/.png'):
             self.assertIsNone(S.CROP_RE.match(bad))
         self.assertTrue(S.CROP_RE.match('/crop/C6-A7-B7.png'))
+
+
+class CharLevelTest(unittest.TestCase):
+    """Charakterlevel (Sheriffstern): bleibt ueber einen Neustart erhalten; nie eingetragen -> None (Karte fragt)."""
+
+    def setUp(self):
+        self.tmp = __import__('tempfile').TemporaryDirectory()
+        self.p = mock.patch.object(S, 'PREFS_FILE', os.path.join(self.tmp.name, 'prefs.json'))
+        self.p.start()
+        self.apps = []
+
+    def tearDown(self):
+        for a in self.apps:
+            a.shutdown()
+        self.p.stop()
+        self.tmp.cleanup()
+
+    def app(self):
+        self.apps.append(S.App(quick_s=0.3, deep_s=0.3, procs=1))
+        return self.apps[-1]
+
+    def test_default_then_persisted(self):
+        a = self.app()
+        self.assertIsNone(a.state()['char_level'])
+        self.assertAlmostEqual(a.state()['weights']['sheriff_reload'], 0.5)        # Standard Level 100
+        a.set_level(363)
+        b = self.app()                                                             # wie nach einem Neustart
+        self.assertEqual(b.state()['char_level'], 363)
+        self.assertAlmostEqual(b.state()['weights']['sheriff_reload'], 1.815)
+
+    def test_invalid_refused(self):
+        a = self.app()
+        for bad in (-1, 1001, True, '5', None, 2.5):
+            with self.assertRaises(ValueError):
+                a.set_level(bad)
+        self.assertIsNone(a.char_level)
+
+    def test_level_and_factor_stay_together_over_http(self):
+        a = self.app()
+        srv = S.make_server(a, port=0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        def post(path, raw):
+            req = urllib.request.Request(f'http://127.0.0.1:{srv.server_address[1]}{path}', data=raw,
+                                         headers={'Content-Type': 'application/json'})
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        self.assertEqual(post('/level', b'{"level": 100}'), 200)
+        self.assertEqual(post('/settings', b'{"sheriff_reload": 0.05}'), 400)      # Anzeige und Rechnung nie getrennt
+        self.assertAlmostEqual(a.state()['weights']['sheriff_reload'], 0.5)
+        for bad in (b'[]', b'null', b'5'):
+            self.assertEqual(post('/level', bad), 400)
+
+
+class DisabledOrderTest(unittest.TestCase):
+    def test_grey_flag_follows_item_not_list_position(self):
+        """GPT-Fund 13.12.: gleiche Anordnung, Liste anders sortiert, anderes Item grau -> Schutz muss mitwandern."""
+        a, b = {'id': 'Magnet', 'r': 'Epic', 'cells': ['A1']}, {'id': 'Pistol', 'r': 'Rare', 'cells': ['C3', 'D3']}
+        old = {'items': [a, {**b, 'disabled': True}]}
+        new = {'items': [b, {**a, 'disabled': True}]}
+        self.assertEqual(S._signature(old), S._signature(new))
+        self.assertNotEqual(S._disabled_cells(old), S._disabled_cells(new))
+        self.assertEqual(S._disabled_cells(old), S._disabled_cells({'items': old['items'][::-1]}))
+
+
+if __name__ == '__main__':
+    unittest.main()

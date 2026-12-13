@@ -2,12 +2,25 @@
 
 Musketier Software (musketier.net) · inoffizielles Werkzeug für Deadly Days: Roadtrip
 
-## 1.2.0 – 12.12.2026
+## 1.2.0 – 13.12.2026
 Update per Knopfdruck, ohne Neuinstallation.
 - Unten „Nach Update suchen“: prüft (nur auf Knopfdruck) bei GitHub, lädt den Patch, prüft die Signatur des
   Herausgebers und jede Datei, startet neu und tauscht nur die geänderten Programmdateien. Einstellungen, Builds und
   Spieldaten bleiben. Ohne Internet: „Patch aus Datei“. Startet eine neue Version nicht, geht der Rechner beim
   nächsten Start automatisch auf die vorige zurück.
+- Sheriffstern richtig gewertet: Die 6 Nachladekugeln (zusammen ein volles Magazin Schaden je Nachladen) zählen mit,
+  und die kürzere Nachladedauer richtet sich nach deinem Charakterlevel. Liegt der Stern im Rucksack, fragt die Karte
+  „Erkennung prüfen“ einmal danach (Standard: Level 100, später änderbar in den Einstellungen).
+- „Erkennung prüfen“ zeigt zu jedem unsicheren Item den echten Ausschnitt aus deinem Spielbild: ansehen, bestätigen
+  oder berichtigen. Unsichere Items werden nie verkauft und nie aufgewertet.
+- Vom Spiel abgeschaltete (graue) Items wie doppelte Magnete oder die Teslaspule werden erkannt, statt F9 zu sperren.
+  Sie zählen nicht zum Schaden und werden nicht verkauft.
+- F9 rechnet mit dem Schrott, den du wirklich hast: Reicht er nicht für alles, baut es das beste Machbare, statt
+  abzubrechen. Die mit den Spieltagen steigenden Reparaturkosten lernt es bei der ersten Reparatur.
+- Hängt beim Scannen ein Item am Mauszeiger und verdeckt das Lager, legt F8 es ab und liest neu; fehlen danach noch
+  zu viele Items, baut F9 nicht.
+- Verdorbenes Herz, Pizza, Surfbrett und weitere Überlebens-Items haben jetzt einen Wert und bleiben nicht im Lager
+  liegen. Der Wert ist eine Einschätzung, keine Angabe aus dem Spiel.
 - Uran (und andere 1×1-Items, deren Symbol die ganze Kachel füllt) wird wieder erkannt. Vorher galten diese Felder als
   „kein Rucksackfeld“, das Item fehlte ohne Warnung.
 - Mehr Platz für den Rucksack: Der Bericht des letzten F9-Laufs steht nicht mehr über dem Rucksack, sondern öffnet

@@ -60,6 +60,9 @@ DEFAULT_COLS, DEFAULT_ROWS = 14, 12
 WEIGHTS = dict(pierce_per=0.10, pierce_cap=0.8, bounce_keep=0.8, bounce_hit=0.7, battery_jump=1.5,
                firework_aoe=1.3, snake_spread=2.0, lighter_eff=0.5, crit_mult=1.5, scope_range=0.05,
                bulletsize_per=0.10, spread_pen=0.04, xp_pickups_per_s=1.0, walk_speed=5.0, min_reload_factor=0.25,
+               # Sheriffstern: Nachladedauer -0,5 % je Charakterlevel (Tooltip zeigt den Wert, z. B. 181,5 % = Level
+               # 363). Standard Level 100 = 0.5 (Vorgabe 13.12.); in der Oberflaeche als Level einstellbar
+               sheriff_reload=0.5,
                explosion_targets=1.5, sprint_per_s=0.2, w_thrown=0.5, w_speed=0.5, range_exp=0.35, w_util=0.03,
                # Panzerung: Schutz = Panzerung + Schild-Reparaturen je Kampfminute; Wertung (1+Schutz)^w_armor
                w_armor=0.25, regen_window=1.0, regen_full_at=2.0, w_heal=0.05,
@@ -76,7 +79,7 @@ BALANCED = True
 # Auf der Seite einstellbar, mit erlaubtem Bereich
 TUNABLE = dict(w_thrown=(0.0, 2.0), w_speed=(0.0, 2.0), explosion_targets=(0.0, 10.0), range_exp=(0.0, 2.0),
                w_util=(0.0, 0.2), w_armor=(0.0, 2.0), regen_window=(0.0, 5.0), w_heal=(0.0, 0.5),
-               w_lifesteal=(0.0, 2.0))
+               w_lifesteal=(0.0, 2.0), sheriff_reload=(0.0, 5.0))
 HEAL_IDS = {'HealthKit', 'Bandage', 'BloodBag'}                  # eigenes Gewicht w_heal
 ARMOR_FD = {'BodyArmor': 'FD_BodyArmor_Armor', 'HeavyBoots': 'FD_HeavyBoots_Armor', 'SpaceSuite_Character': 'FD_SpaceSuit_Armor'}
 # Ueberleben/Nutzen ohne Schadenswert (Heilung, Ruestung, Schuhe, Essen, Schild, Magnet, Guertel): je Item im
@@ -466,8 +469,12 @@ def _apply_link(s, T, b, bs, yoyo_dist, WG):
         bs['sock'] += 0
         return 'Sprint (Schuhwerk)'
     if sid == 'SherrifStar_Character' and is_ranged(T.id):
-        b['reload'] -= 0.005 * 10
-        return 'Nachladen'
+        # Spieltext: Nachladedauer -0,5 % je Charakterlevel (WG['sheriff_reload'], vorher fest 5 %) und beim Nachladen
+        # 6 Nachladekugeln mit je 1/6 des Magazin-Schadens = ein volles Magazin zusaetzlich je Nachladen (fehlte,
+        # Spielerhinweis 13.12.). Kugelgroessen-Anteil (1/6) nicht gewertet.
+        b['reload'] -= WG.get('sheriff_reload', 0.5)
+        b['mags'] += 1
+        return 'Nachladen + Nachladekugeln'
     if sid == 'RippedEye' and is_weapon(T.id):
         b['crit'] += val('FD_RippedEye_CritChance', r)
         b['scope'] += val('FD_RippedEye_Range', r)              # -75 % Reichweite
@@ -483,7 +490,7 @@ def _apply_link(s, T, b, bs, yoyo_dist, WG):
 
 BUFF_KEYS = ('dmg', 'aps', 'clip', 'reload', 'yoyo', 'fork', 'pierce', 'bounce', 'batt', 'fire', 'rat', 'snake', 'light',
              'crit', 'scope', 'bsize', 'spread', 'dumb', 'gem', 'sock', 'nail', 'razor', 'razor_n', 'razor_c', 'tdmg',
-             'tdelay', 'shield', 'lifesteal', 'chain', 'void_h', 'void_s')
+             'tdelay', 'shield', 'lifesteal', 'chain', 'void_h', 'void_s', 'mags')
 
 
 def new_buffs():
@@ -593,7 +600,7 @@ def _weapons(on, B, hands_avail, WG):
         clip = max(1, round(wb['clip'] * (1 + b['clip'])))
         rl = max(0.1, wb['reload'] * max(WG['min_reload_factor'], (1 + b['reload']) * (1 - min(b['yoyo'], 0.9))))
         pel = wb['pellets'] + b['fork']
-        dps = dmg * pel * clip / ((clip - 1) / aps + max(rl, 1 / aps)) * _mult(b, WG)
+        dps = dmg * pel * clip * (1 + b['mags']) / ((clip - 1) / aps + max(rl, 1 / aps)) * _mult(b, WG)
         if i.id in ('RocketLauncher', 'PizzaLauncher'):
             dps *= WG['explosion_targets']
         need = max(1, int(round(wb["hands"] - b["dumb"])))

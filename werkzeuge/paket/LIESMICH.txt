@@ -101,7 +101,14 @@ Fehler melden
 
 NEUE VERSION
 ------------
-Neue Version in einen eigenen Ordner entpacken. Was neu ist, steht in CHANGELOG.md.
+Ab Version 1.2.0: unten im Fenster „Nach Update suchen“ drücken. Der Rechner fragt nur dann bei GitHub
+nach, prüft die Signatur des Herausgebers und startet mit der neuen Version neu. Einstellungen, Builds und
+Spieldaten bleiben. Ohne Internet: Patch-Datei auf einem anderen Gerät laden und „Patch aus Datei“ wählen.
+Braucht ein Update das komplette ZIP, sagt der Rechner das; dann wie beim Umstieg von 1.1.0 vorgehen:
+
+Umstieg von 1.1.0 oder älter: neue Version in einen eigenen Ordner entpacken. Wer Einstellungen und Builds
+behalten will, kopiert den Ordner „daten“ aus dem alten in den neuen Programmordner.
+Was neu ist, steht in CHANGELOG.md.
 
 
 HERAUSGEBER

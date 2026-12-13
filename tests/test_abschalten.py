@@ -77,10 +77,6 @@ class IncEvalHandOverTest(unittest.TestCase):
         self.assertFalse(inc)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 IMG = os.path.join(ROOT, 'tests', 'data', 'abgeschaltet', 'inventar.png')
 
 
@@ -181,3 +177,37 @@ class SurvivalItemsTest(unittest.TestCase):
         with_heart, _, _ = evaluate([gun, {'id': 'RottenHeart', 'r': 'Special', 'cells': ['A1', 'B1', 'A2', 'B2']}])
         without, _, _ = evaluate([gun])
         self.assertGreater(with_heart, without)
+
+
+class SheriffStarTest(unittest.TestCase):
+    """Spielerhinweis 13.12.: Sheriffstern = 6 Nachladekugeln (ein Magazin Zusatzschaden je Nachladen) und Nachladedauer
+    -0,5 % je Charakterlevel (Tooltip 181,5 %); Modell kannte nur fest -5 %."""
+
+    def _gun(self, level_pct=None, star=True):
+        items = [{'id': 'LMG', 'r': 'Rare', 'cells': ['C3', 'D3', 'E3', 'F3'], 'rot': 0}]
+        if star:                                              # Stern markiert (+-2,+-1), (0,+-2): A2 -> C3
+            items.append({'id': 'SherrifStar_Character', 'r': 'Character', 'cells': ['A2']})
+        st = M.load_board({'grid': {'cols': 10, 'rows': 10}, 'items': items})
+        wg = M.make_weights(None if level_pct is None else {'sheriff_reload': level_pct})
+        _, d = M.evaluate(st['insts'], st['place'], st['cellset'], detail=True, weights=wg)
+        k = next(i.k for i in st['insts'] if i.id == 'LMG')
+        return d['equipped'][k][0], d
+
+    def test_reload_bullets_add_a_magazine(self):
+        base, _ = self._gun(star=False)
+        with_star, d = self._gun(level_pct=0.0)
+        self.assertIn('Nachladen + Nachladekugeln', [w for _, _, w in d['links']])
+        self.assertAlmostEqual(with_star / base, 2.0, places=3)     # Nachladezeit unveraendert: genau doppelt
+
+    def test_level_value_reduces_reload(self):
+        low, d = self._gun(level_pct=0.05)
+        self.assertIn('Nachladen + Nachladekugeln', [w for _, _, w in d['links']])
+        high, _ = self._gun(level_pct=1.815)
+        self.assertGreater(high, low)
+
+    def test_tunable_offered(self):
+        self.assertIn('sheriff_reload', M.TUNABLE)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -11,8 +11,10 @@ from rechner import model as M  # noqa: E402
 
 BOARD_PATH = os.path.join(os.path.dirname(ROOT), 'analyse', 'board_referenz.json')
 BEST_PATH = os.path.join(ROOT, 'prototyp', 'daten', 'best_A_balP.json')
-CURRENT_SCORE = 2581559
-BEST_SCORE = 21289215
+# 13.12.2026: Sheriffstern-Nachladekugeln (ein Magazin je Nachladen) eingefuehrt; vorher 2581559 / 21289215. Gegenprobe
+# ohne Nachladekugeln ergibt exakt die alten Werte (geprueft beim Umstellen).
+CURRENT_SCORE = 2750029
+BEST_SCORE = 21303800
 # Die Messwerte beruhen auf einem aelteren Stand der Referenz. Inzwischen steht in board_referenz.json
 # Rollerskates auf E5/E6 als 'Uncommon' (vorher 'Rare'); fuer den Vergleich wird der alte Stand wiederhergestellt.
 REFERENCE_RARITY = {('Rollerblades', ('E5', 'E6')): 'Rare'}
@@ -34,8 +36,8 @@ class KnownBoardTest(unittest.TestCase):
     """Feste Punktzahlen der Schadensrechnung (Nutzen-Bonus w_util aus)."""
     @classmethod
     def setUpClass(cls):
-        cls._w = {k: M.WEIGHTS[k] for k in ('w_util', 'w_armor', 'w_heal')}
-        M.WEIGHTS.update(w_util=0.0, w_armor=0.0, w_heal=0.0)
+        cls._w = {k: M.WEIGHTS[k] for k in ('w_util', 'w_armor', 'w_heal', 'sheriff_reload')}
+        M.WEIGHTS.update(w_util=0.0, w_armor=0.0, w_heal=0.0, sheriff_reload=0.05)   # Referenz: Sheriff Level 10
         M.PROTOTYPE_COMPAT = True                    # Prototyp kannte die 27 Markierungsformen nicht
         cls.board = reference_board()
         cls.st = M.load_board(cls.board)
