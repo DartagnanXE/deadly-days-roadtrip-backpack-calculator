@@ -78,13 +78,36 @@ def glyphs(a: np.ndarray) -> list[str] | None:
     return [_norm(text[:, s:e]) for s, e in parts[space + 1:]]
 
 
+# Zeichen aus einer echten 2560x1440-Aufnahme („17/6“, 13.12.2026) nach der Umrechnung auf 1920x1080
+SCALED = {'1:11111|11111|00001|00010|00010|00110|00110': '7', '1:11111|11111|00001|00010|00010|00110|00100': '7',
+          '1:00001|00011|00011|00100|00100|11000|11000': '/', '1:01111|11111|11001|11110|11111|11001|01111': '6'}
+NEAR, NEAR_GAP = 2, 3      # umgerechnete Schrift: so viele Felder duerfen abweichen, so viel weiter weg muss das
+#                            naechste andere Zeichen sein (0 und 8 liegen nur 2 auseinander: dann lieber unbekannt)
+
+
 def _load() -> dict:
     try:
         with open(DIGITS_FILE, encoding='utf-8') as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        return {**SCALED, **data} if isinstance(data, dict) else dict(SCALED)
     except (OSError, ValueError):
-        return {}
+        return dict(SCALED)
+
+
+def _char(key: str, table: dict) -> str | None:
+    """Zeichen zum Schluessel: genau bekannt oder eindeutig am naechsten; sonst None (niemals raten)."""
+    hit = table.get(key)
+    if isinstance(hit, str):
+        return hit
+    dist = {}
+    for k, ch in table.items():
+        if isinstance(ch, str) and len(k) == len(key) and k[0] == key[0]:
+            d = sum(x != y for x, y in zip(k, key))
+            dist[ch] = min(d, dist.get(ch, 99))
+    order = sorted(dist.items(), key=lambda t: t[1])
+    if not order or order[0][1] > NEAR or (len(order) > 1 and order[1][1] - order[0][1] < NEAR_GAP):
+        return None
+    return order[0][0]
 
 
 def read(a: np.ndarray, table: dict | None = None) -> tuple[int, int] | None:
@@ -93,7 +116,7 @@ def read(a: np.ndarray, table: dict | None = None) -> tuple[int, int] | None:
     keys = glyphs(a)
     if not keys:
         return None
-    chars = [table.get(k) for k in keys]
+    chars = [_char(k, table) for k in keys]
     if any(not isinstance(c, str) for c in chars):
         return None
     text = ''.join(chars)
@@ -114,7 +137,7 @@ def learn(a: np.ndarray, count: int, cap: int | None = None) -> int:
         return 0
     table = _load()
     pending = dict(table.get('_pending') or {})
-    slash = [i for i, k in enumerate(keys) if table.get(k) == '/']
+    slash = [i for i, k in enumerate(keys) if _char(k, table) == '/']
     if len(slash) != 1:
         return 0                                       # ohne bekannten Schraegstrich keine sichere Zuordnung
     i = slash[0]
@@ -141,7 +164,7 @@ def learn(a: np.ndarray, count: int, cap: int | None = None) -> int:
         table['_pending'] = pending
         tmp = DIGITS_FILE + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(table, f, indent=1, sort_keys=True)
+            json.dump({k: v for k, v in table.items() if k not in SCALED}, f, indent=1, sort_keys=True)   # nur Gelerntes
         os.replace(tmp, DIGITS_FILE)
     return new
 
@@ -151,4 +174,4 @@ def header_ok(a: np.ndarray, table: dict | None = None) -> bool:
     "LAGER", im Kampf gibt es kein Schild). Ziffern muessen dafuer nicht bekannt sein."""
     table = _load() if table is None else table
     keys = glyphs(a)
-    return bool(keys) and any(table.get(k) == '/' for k in keys)
+    return bool(keys) and any(_char(k, table) == '/' for k in keys)

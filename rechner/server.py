@@ -1036,6 +1036,21 @@ class App:
             return self._set_status(f'Erkanntes Feld unbrauchbar: {e}')
         return self.status
 
+    @staticmethod
+    def _keep_problem(autocap, diag, res, size):
+        """Inventar nicht erkannt: unveraenderte Aufnahme des Spielfensters zur Fehlersuche ablegen (nur lokal, eine
+        Datei, wird ueberschrieben). Nicht im Kampf oder bei schwarzem Bild."""
+        raw = getattr(autocap, '_STATE', {}).get('raw')
+        if res is not None or raw is None or {'phase', 'black'} & {r['key'] for r in diag['rows']}:
+            return
+        from PIL import Image
+
+        from .auto import SAVE_DIR
+        path = os.path.join(os.path.dirname(SAVE_DIR), 'problembild.png')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Image.fromarray(raw).save(path)
+        LOG.warning('Aufnahme gespeichert: %s (Spielbild %s, Gamma-Ausgleich %.3f)', path, size, autocap.COLORS.gamma)
+
     def _store_diag(self, autocap, img, res, why):
         """Diagnose zur letzten Aufnahme merken (state['diag']); Fehler hier stoeren den Scan nie."""
         try:
@@ -1045,6 +1060,7 @@ class App:
                 win, autocap.scale_info(size, self.scale_mode, autocap.last_bars()), img, res, why)
             if not diag['ok']:
                 LOG.warning('Diagnose: %s – %s', diag['cause'], diag['fix'])
+                self._keep_problem(autocap, diag, res, size)
         except Exception:  # Diagnose ist Zusatz: nur ins Log; eine alte Diagnose gilt fuer dieses Bild nicht
             LOG.exception('Diagnose fehlgeschlagen')
             with self.lock:

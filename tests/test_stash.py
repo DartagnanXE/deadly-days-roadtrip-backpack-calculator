@@ -178,8 +178,15 @@ class LagerCountTest(unittest.TestCase):
         t = L._load()
         self.assertEqual(t['1:00010|00010|00110|11010|11111|11111|00010'], '4')
         self.assertEqual(t['1:11111|11111|00001|00011|00010|00100|00100'], '7')
-        vals = [v for k, v in t.items() if not k.startswith('_')]
-        self.assertEqual(len(vals), len(set(vals)))              # jede Ziffer nur einmal
+        learned = {k: v for k, v in t.items() if not k.startswith('_') and k not in L.SCALED}
+        self.assertEqual(len(learned), len(set(learned.values())))   # jede gelernte Ziffer nur einmal
+        for k, v in L.SCALED.items():                            # feste 1440p-Formen: nie naeher an einem anderen Zeichen
+            near = {}
+            for x, ch in learned.items():
+                d = sum(p != q for p, q in zip(k, x))
+                near[ch] = min(d, near.get(ch, 99))
+            others = min(d for ch, d in near.items() if ch != v)
+            self.assertGreater(others, near.get(v, 0), (k, v))
 
 
 class BlackoutTest(unittest.TestCase):

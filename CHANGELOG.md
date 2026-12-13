@@ -2,6 +2,13 @@
 
 Musketier Software (musketier.net) · inoffizielles Werkzeug für Deadly Days: Roadtrip
 
+## 1.2.3 – 13.12.2026
+- Inventar wird auch erkannt, wenn das Spiel heller oder dunkler eingestellt ist. Vorher hieß es „Lagerkopf nicht
+  lesbar“ und „Items nicht erkannt“. Der Rechner gleicht die Helligkeit jetzt selbst an.
+- 2560×1440: Lager-Items, Lagerzähler und Schrott werden richtig gelesen (geprüft an einer echten Aufnahme).
+- Findet der Rechner das Inventar nicht, speichert er das Bild des Spielfensters als analyse\problembild.png, nur auf
+  deinem PC. Das hilft bei der Fehlersuche.
+
 ## 1.2.2 – 13.12.2026
 - Eingetragene Level gehen nicht mehr verloren, wenn F9 im selben Moment die Reparaturkosten speichert.
 - Sind Charakter- und Gefahrenlevel gleichzeitig offen, behält die Karte deine zweite Eingabe, wenn du die erste bestätigst.

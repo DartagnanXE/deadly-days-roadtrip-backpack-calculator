@@ -1,4 +1,4 @@
-﻿RUCKSACK-RECHNER 1.2.2 für Deadly Days: Roadtrip
+﻿RUCKSACK-RECHNER 1.2.3 für Deadly Days: Roadtrip
 ================================================
 Inoffizielles Hilfsprogramm von Musketier Software (musketier.net).
 Kein Produkt des Spiel-Entwicklers.

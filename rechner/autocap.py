@@ -26,6 +26,8 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
+from . import farbe
+
 LOG = logging.getLogger('rechner.autocap')
 GAME_EXE = 'ddsurvivors-win64-shipping.exe'
 MAX_COVERED = 0.5
@@ -189,7 +191,11 @@ def capture() -> tuple[Image.Image | None, str]:
         if arr is None:
             return None, why
     t = Transform(rect[2] - rect[0], rect[3] - rect[1], rect[0], rect[1], _STATE['mode'])
-    _STATE.update(size=(t.w, t.h), bars=bars(arr, crop_16_9(t.w, t.h)))
+    _STATE.update(size=(t.w, t.h), bars=bars(arr, crop_16_9(t.w, t.h)), raw=arr)
+    before = COLORS.gamma
+    arr = COLORS.apply(arr, crop_16_9(t.w, t.h))         # dunkler/heller eingestelltes Spiel -> Referenzfarben
+    if COLORS.gamma != before:
+        LOG.info('Helligkeit des Spiels: Gamma-Ausgleich %.3f (1 = wie getestet), Spielbild %dx%d', COLORS.gamma, t.w, t.h)
     return t.to_ref(Image.fromarray(arr)), why
 
 
@@ -330,7 +336,9 @@ class Transform:
             raise ValueError(f'Bild {img.size} passt nicht zur Fenstergroesse {(self.w, self.h)}')
         cx, cy, cw, ch = self.crop
         part = img if (cw, ch) == (self.w, self.h) else img.crop((cx, cy, cx + cw, cy + ch))
-        return part.resize((REF_W, REF_H), RESAMPLE)
+        # Verkleinern flaechentreu: LANCZOS ueberschwingt an den harten Kanten der Pixelgrafik. Gemessen 13.12.2026 an
+        # einer echten 2560x1440-Aufnahme: BOX 8/8 Lager-Items und Schrott gelesen, LANCZOS 2/8 und kein Schrott
+        return part.resize((REF_W, REF_H), Image.Resampling.BOX if cw > REF_W else RESAMPLE)
 
 
 def bars(arr: np.ndarray, crop: tuple[int, int, int, int]) -> bool | None:
@@ -345,7 +353,8 @@ def bars(arr: np.ndarray, crop: tuple[int, int, int, int]) -> bool | None:
     return bool(edge.size) and float(edge.mean()) <= BAR_MAX
 
 
-_STATE = {'mode': 'aus', 'size': None, 'bars': None}   # Modus und letzte Aufnahme (fuer die Anzeige)
+COLORS = farbe.Ausgleich()
+_STATE = {'mode': 'aus', 'size': None, 'bars': None, 'raw': None}   # Modus und letzte Aufnahme (fuer die Anzeige)
 
 
 def set_scale_mode(mode: str):
