@@ -796,20 +796,8 @@ def gray_pass(S: np.ndarray, items: list, index: dict, temps: list) -> list:
     return keep
 
 
-def detect(img, icon_dir: str = ICON_DIR, strict: bool = True, coop: bool | None = None) -> dict | None:
-    """Erkennt Raster und Items. Ohne sichtbares Inventar: None (server.py meldet dann "Inventar nicht
-    sichtbar"). coop: Koop-Ansicht suchen (None = Schalter detect_grid.set_coop_detect, Standard aus)."""
-    a = detect_grid.to_array(img)
-    from .lager_count import header_ok
-    panel = detect_grid.stash_panel_right(a)             # einmal je Bild (vorher bis zu 4x, gemessen)
-    full = a.shape[1] >= 1600 and abs(a.shape[1] / a.shape[0] - 16 / 9) < 0.05
-    if strict and full and not (panel and header_ok(a)):
-        return None                                      # Spielbildschirm, aber nicht das Inventar (Kampf, Laden)
-    g = detect_grid.detect_array(a, panel, coop)
-    if g is None:
-        return None
-    index, temps = load_templates(icon_dir)
-    img8 = to_image8(a)
+def _read_bag(a, g, img8, index, temps) -> list:
+    """Items auf den belegten Feldern eines Rasters."""
     S = resample_grid(a, g['grid'], img8)
     occupied = {cell_index(n) for n in g['occupied']}
     chosen = select(match_candidates(S, occupied, index, temps))
@@ -821,6 +809,33 @@ def detect(img, icon_dir: str = ICON_DIR, strict: bool = True, coop: bool | None
                       'conf': 0.0, 'unsure': True, 'note': 'kein Symbol erkannt'})
     items = gray_pass(S, items, index, temps)            # ausgegraute (abgeschaltete) Items, alle Vorlagen
     items.sort(key=lambda e: (cell_index(e['cells'][0])[1], cell_index(e['cells'][0])[0]))
+    return items
+
+
+def detect(img, icon_dir: str = ICON_DIR, strict: bool = True, coop: bool | None = None) -> dict | None:
+    """Erkennt Raster und Items. Ohne sichtbares Inventar: None (server.py meldet dann "Inventar nicht
+    sichtbar"). coop: Koop-Ansicht suchen (None = Schalter detect_grid.set_coop_detect, Standard aus)."""
+    a = detect_grid.to_array(img)
+    from .lager_count import header_ok
+    panel = detect_grid.stash_panel_right(a)             # einmal je Bild (vorher bis zu 4x, gemessen)
+    full = a.shape[1] >= 1600 and abs(a.shape[1] / a.shape[0] - 16 / 9) < 0.05
+    if strict and full and not (panel and header_ok(a)):
+        return None                                      # Spielbildschirm, aber nicht das Inventar (Kampf, Laden)
+    g = detect_grid.detect_array(a, panel, coop)
+    if g is None and not (strict and full):
+        return None
+    index, temps = load_templates(icon_dir)
+    img8 = to_image8(a)
+
+    def read(gr):
+        return _read_bag(a, gr, img8, index, temps)
+    items = read(g) if g is not None else None
+    if strict and full and not (g or {}).get('coop'):        # echtes Inventar, aber das Raster passt nicht
+        from . import rettung
+        if rettung.poor(items):
+            g, items = rettung.improve(a, panel, g, items, read)
+    if g is None:
+        return None
     from . import detect_stash as DS                    # spaet: detect_stash importiert dieses Modul
     sv = DS.detect(a, g['grid']['pitch'], panel, index, temps, img8=img8) if panel else None
     if sv is not None:                                   # Lagerspalte mit Bildlaufleiste (Spiel-Bildschirm)

@@ -552,6 +552,43 @@ def shape_fits(item_id, cells) -> bool:
     return bool(cs) and any(norm(M.rot(shape, k)) == norm(cs) for k in range(4))
 
 
+def place_over(item_id, cells, rarity, board) -> tuple:
+    """Felder fuer ein von Hand zugewiesenes Item: Form (jede Drehung) so legen, dass sie die angeklickten Felder
+    enthaelt. Dazu duerfen nur Felder kommen, die selbst unbekannt oder unsicher erkannt sind. ValueError mit Klartext,
+    wenn es nicht oder nicht eindeutig passt (nie raten)."""
+    if not isinstance(item_id, str) or item_id not in M.ITEMS:
+        raise ValueError('Unbekanntes Item')
+    want = {M.parse(c) for c in cells}
+    open_, seen = set(), {}                              # ungeklaerte Felder; Seltenheit je Feld
+    for it in board.get('items') or []:
+        cs = {M.parse(c) for c in it.get('cells') or []}
+        for c in cs:
+            seen[c] = None if it.get('disabled') else it.get('r')       # ausgegraut: Farbe nicht sichtbar
+        if it.get('id') == 'Unknown' or it.get('unsure') or cs == want:
+            open_ |= cs
+    if not want or not want <= open_:
+        raise ValueError('Diese Felder sind schon sicher erkannt oder leer – F8 drücken, dann erneut prüfen')
+    # Ein Item hat nur eine Kachelfarbe: Nachbarn muessen zur erkannten oder zur selbst gewaehlten Seltenheit passen
+    tone = ({seen.get(c) for c in want} | {rarity}) - {None}
+    open_ = {c for c in open_ if c in want or not tone or seen.get(c) is None or seen.get(c) in tone}
+    found = set()
+    for k in range(4):
+        shape = M.rot(M.shape_for(item_id), k)
+        for ax, ay in shape:                             # jede Zelle der Form einmal auf das erste angeklickte Feld
+            x, y = min(want)
+            p = frozenset((x - ax + u, y - ay + v) for u, v in shape)
+            if want <= p <= open_:
+                found.add(p)
+    if not found:
+        raise ValueError(f'{M.item_name(item_id)} passt hier nicht: Form und angrenzende unsichere Felder stimmen nicht '
+                         'überein. F8 drücken oder ein anderes Item wählen')
+    same = {p: sum(1 for c in p if seen.get(c) == rarity) for p in found}
+    best = [p for p in found if same[p] == max(same.values())]
+    if len(best) > 1:
+        raise ValueError(f'{M.item_name(item_id)} könnte hier mehrfach liegen. Bitte zuerst die Nachbarfelder bestätigen')
+    return tuple(sorted(best[0]))
+
+
 def hidden_stash(info: dict) -> int:
     """Lager-Teile, die das Spiel zaehlt (Kopf "LAGER n/m"), die Erkennung aber nicht gefunden hat. F9 baut trotzdem:
     diese Teile bleiben liegen und belegen weiter einen Lagerplatz, darum zieht build_plan sie vom Platz ab."""
@@ -826,6 +863,7 @@ def _new_run_track(rid, now):
 
 class App:
     """Zustand und Rechen-Steuerung; alle Zugriffe ueber self.lock."""
+    assigned = ()
     sell_fixed = frozenset()         # Items, die der Spieler selbst auf „Verkaufen“ gestellt hat
 
     def __init__(self, quick_s=QUICK_S, deep_s=DEEP_S, procs=PROCS):
@@ -841,6 +879,7 @@ class App:
         if self.threat_level is not None:
             self.weights['threat'] = self.threat_level
         self.corrections = {}
+        self.assigned = []               # von Hand zugewiesene Items ueber mehrere Felder (assign_item)
         self.plan = None                  # dict(place, lval, score, t = Zeitpunkt der letzten Verbesserung)
         self.job_t0 = time.monotonic()    # Beginn der laufenden Rechnung (F9: Tendenz abwarten)
         self.views = None                 # Cache fuer export_view, None = neu bauen
@@ -910,7 +949,7 @@ class App:
             self.sell_fixed = fixed
             _update_prefs({'sell_fixed': sorted(fixed)})
 
-    def set_board(self, board, source='board'):
+    def set_board(self, board, source='board', base=None):
         """Board pruefen, Korrekturen merken/anwenden und Rechnung starten. ValueError bei kaputtem Format."""
         if not isinstance(board, dict):
             raise ValueError('Board muss ein JSON-Objekt sein')
@@ -934,6 +973,8 @@ class App:
         wg = M.make_weights(self._eval_overrides(), coop=M.coop_config(up_board))
         ref = M.resolve_ambiguous(loaded['insts'], loaded['place'], loaded['cellset'], wg, M.known_rot(up_board))
         with self.lock:
+            if base is not None and self.board is not base:  # ein Scan kam dazwischen: nichts Neueres ueberschreiben
+                raise ValueError('Der Rucksack wurde inzwischen neu erfasst – bitte die Karte noch einmal ansehen')
             if source == 'board':
                 self._remember_corrections(board)
             self.board, self.loaded, self.ref = board, loaded, ref
@@ -1244,6 +1285,12 @@ class App:
             raise ValueError(doubt)
         if not views or not views.get('optimal'):
             raise ValueError('Noch kein Plan – erst F8, dann warten, bis der Plan steht')
+        soft = self._soft_excluded() & excluded
+        if soft:                                         # die anderen Waffen passen doch nicht hinein: Pistole behalten
+            hands = sum(int(round((M.weapon_base(i['id'], i['r']) or {'hands': 0})['hands']))
+                        for i in views['optimal']['items'] if is_weapon(i['id']))
+            if hands < HANDS:
+                excluded, never = excluded - soft, never | soft
         if info.get('scrolling') and not info.get('complete'):
             raise ValueError(f'Lager nur teilweise erfasst ({info.get("count")} Items) – erst F8, bis „Alle erfasst“ steht')
         hidden = hidden_stash(info)
@@ -2155,7 +2202,7 @@ class App:
             self.board, self.loaded, self.ref = None, None, None
             self.board_up, self.merges, self.last_sweep = None, [], None
             self.plan, self.views, self.error = None, None, None
-            self.stash_state, self.keep_once, self.corrections = None, set(), {}
+            self.stash_state, self.keep_once, self.corrections, self.assigned = None, set(), {}, []
             self.sweep_status, self.build_result = '', None
             self.status = ST_IDLE
             self.progress = dict(phase='', pct=0.0, elapsed=0.0, iterations=0, busy=False)
@@ -2372,7 +2419,8 @@ class App:
 
     def _remember_corrections(self, board):
         """Erst alle Berichtigungen pruefen, dann alle uebernehmen (nie teilweise)."""
-        corr = [it for it in board.get('items') or [] if isinstance(it, dict) and it.get('corrected_from')]
+        corr = [it for it in board.get('items') or [] if isinstance(it, dict) and it.get('corrected_from')
+                and not it.get('assigned')]
         for it in corr:
             if not shape_fits(it.get('id'), it.get('cells') or []):
                 raise ValueError(f'Berichtigung passt nicht: {M.item_name(it.get("id"))} hat eine andere Form '
@@ -2380,8 +2428,54 @@ class App:
         for it in corr:
             self.corrections[self._corr_key(it, it['corrected_from'])] = (it.get('id'), it.get('r'))
 
+    def assign_item(self, cells, item_id, rarity, shown=None):
+        """POST /assign (Pruefkarte): angeklickte Felder gehoeren zu diesem Item. Ist es groesser, nimmt der Rechner die
+        unsicheren Nachbarfelder dazu (live 13.12.2026: Gewehr 3x1 in drei Teile zerfallen, Zuweisen ging nicht).
+        shown: Item-Id, die die Karte an dieser Stelle zeigte; inzwischen etwas anderes erkannt -> ablehnen."""
+        if not isinstance(cells, list) or not all(isinstance(c, str) for c in cells) or not isinstance(rarity, str):
+            raise ValueError('Felder und Seltenheit fehlen')
+        with self.lock:
+            board = self.board
+        if board is None:
+            raise ValueError('Noch nichts erfasst – erst F8')
+        if shown is not None and not any(it.get('id') == shown and set(map(str, it.get('cells') or [])) == set(cells)
+                                         for it in board.get('items') or []):
+            raise ValueError('Dort wurde inzwischen etwas anderes erkannt – bitte die Karte noch einmal ansehen')
+        spot = {M.name(p) for p in place_over(item_id, cells, rarity, board)}
+        was = {}
+        for it in board.get('items') or []:
+            for c in it.get('cells') or []:
+                if str(c) in spot:
+                    was[str(c)] = str(it.get('corrected_from') or it.get('id'))
+        fix = dict(cells=sorted(spot), id=item_id, r=rarity, was=was)
+        self.assigned = [f for f in self.assigned if not spot & set(f['cells'])] + [fix]
+        items = self._merge_assigned(board.get('items') or [], [fix])
+        self.set_board({**_raw_board(board), 'items': items}, base=board)
+
+    @staticmethod
+    def _merge_assigned(items, fixes):
+        """Zuweisungen anwenden, solange an diesen Feldern dasselbe (Falsche) erkannt wird."""
+        for f in fixes:
+            spot = set(f['cells'])
+            now = {str(c): str(it.get('corrected_from') or it.get('id')) for it in items for c in it.get('cells') or []
+                   if str(c) in spot}
+            if now != f['was']:
+                continue
+            out = []
+            for it in items:
+                cs = [c for c in it.get('cells') or [] if str(c) not in spot]
+                if len(cs) == len(it.get('cells') or []):
+                    out.append(it)
+                elif cs:                                 # Rest eines falsch erkannten Items: wieder offen
+                    out.append(dict(id='Unknown', r=it.get('r'), cells=cs, conf=0.0, unsure=True))
+            items = out + [dict(id=f['id'], r=f['r'], cells=list(f['cells']), conf=1.0, unsure=False, corrected_from='Unknown',
+                                assigned=True)]          # gilt nur ueber self.assigned weiter, nicht als Einzelkorrektur
+        return items
+
     def _apply_corrections(self, board):
         """Korrektur bleibt, solange an derselben Stelle dasselbe Symbol erkannt wird."""
+        if self.assigned:
+            board = {**board, 'items': self._merge_assigned(list(board.get('items') or []), self.assigned)}
         items = []
         for it in board.get('items') or []:
             fix = self.corrections.get(self._corr_key(it, it.get('id'))) if isinstance(it, dict) else None
@@ -2685,6 +2779,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.app.save_build(body.get('name'), body.get('which') or 'optimal'))
             elif path == '/day':
                 self.app.set_day(body.get('day'))
+            elif path == '/assign':
+                self.app.assign_item(body.get('cells'), body.get('id'), body.get('r'), body.get('was'))
             elif path == '/level':
                 self.app.set_level(body.get('level'))
             elif path == '/threat':

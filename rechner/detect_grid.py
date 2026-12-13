@@ -529,27 +529,8 @@ def _bag_cells(a, ox, oy, pitch, left, fr, reg) -> tuple:
     return _bag_component(_components(states), reg, ox, oy, pitch), states
 
 
-def detect_array(a: np.ndarray, panel: int | None = None, coop: bool | None = None) -> dict | None:
-    """Wie detect, fuer ein Array aus to_array; panel = stash_panel_right(a), falls schon berechnet
-    (vorher bis zu 3 Aufrufe je Bild allein hier, gemessen r2_detect_bericht.md).
-    coop: Koop-Ansicht suchen (None = Schalter set_coop_detect, Standard aus)."""
-    co = detect_coop(a) if (_coop_detect if coop is None else coop) else None
-    if co is not None:
-        a = _clear_coop_lines(a, co)
-    left = stash_panel_right(a) if panel is None else panel
-    reg = bag_region(a, left)
-    fr = frame_rect(a.shape[1], a.shape[0]) if left else None
-    fit = _fit(a, reg) if reg is not None else None
-    comp, states = _bag_cells(a, *fit, left, fr, reg) if fit else (None, {})
-    fixed = _fixed_grid(a, fit) if fr is not None else None
-    if fixed is not None:                                # gemessenes Raster weicht vom festen ab: das bessere gilt
-        comp2, states2 = _bag_cells(a, *fixed, left, fr, reg or tuple(int(v) for v in fr))
-        if comp2 is not None and len(comp2) > len(comp or ()):
-            LOG.info('Raster: feste Lage statt Messung (%d statt %d Felder)', len(comp2), len(comp or ()))
-            fit, comp, states = fixed, comp2, states2
-    if comp is None or len(comp) < MIN_CELLS:
-        return None
-    ox, oy, pitch = fit
+def grid_result(ox, oy, pitch, comp, states) -> dict | None:
+    """Raster und Felderlisten aus den Zellen der Tasche; None, wenn groesser als der Spielrahmen."""
     span_c = max(c for c, _ in comp) - min(c for c, _ in comp) + 1
     span_r = max(r for _, r in comp) - min(r for _, r in comp) + 1
     if span_c > MAX_COLS or span_r > MAX_ROWS:
@@ -573,6 +554,33 @@ def detect_array(a: np.ndarray, panel: int | None = None, coop: bool | None = No
                  'pitch': round(float(pitch), 3), 'cols': cols, 'rows': rows},
         'cells_usable': usable, 'empty': empty, 'occupied': occupied, 'outside': outside,
     }
+    return res
+
+
+def detect_array(a: np.ndarray, panel: int | None = None, coop: bool | None = None) -> dict | None:
+    """Wie detect, fuer ein Array aus to_array; panel = stash_panel_right(a), falls schon berechnet
+    (vorher bis zu 3 Aufrufe je Bild allein hier, gemessen r2_detect_bericht.md).
+    coop: Koop-Ansicht suchen (None = Schalter set_coop_detect, Standard aus)."""
+    co = detect_coop(a) if (_coop_detect if coop is None else coop) else None
+    if co is not None:
+        a = _clear_coop_lines(a, co)
+    left = stash_panel_right(a) if panel is None else panel
+    reg = bag_region(a, left)
+    fr = frame_rect(a.shape[1], a.shape[0]) if left else None
+    fit = _fit(a, reg) if reg is not None else None
+    comp, states = _bag_cells(a, *fit, left, fr, reg) if fit else (None, {})
+    fixed = _fixed_grid(a, fit) if fr is not None else None
+    if fixed is not None:                                # gemessenes Raster weicht vom festen ab: das bessere gilt
+        comp2, states2 = _bag_cells(a, *fixed, left, fr, reg or tuple(int(v) for v in fr))
+        if comp2 is not None and len(comp2) > len(comp or ()):
+            LOG.info('Raster: feste Lage statt Messung (%d statt %d Felder)', len(comp2), len(comp or ()))
+            fit, comp, states = fixed, comp2, states2
+    if comp is None or len(comp) < MIN_CELLS:
+        return None
+    ox, oy, pitch = fit
+    res = grid_result(ox, oy, pitch, comp, states)
+    if res is None:
+        return None
     if co is not None:                                   # Grenze in Pixeln; Spalte rechnet coop_split nach Reframe
         res['coop'] = {'split_x': round(float(co['split_x']), 1)}
     return res

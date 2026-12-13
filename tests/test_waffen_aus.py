@@ -113,7 +113,8 @@ class BuildPlanTest(unittest.TestCase):
 class AppTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.patch = mock.patch.object(S, 'EXCLUDED_FILE', os.path.join(self.tmp.name, 'items_aus.json'))
+        self.patch = mock.patch.multiple(S, EXCLUDED_FILE=os.path.join(self.tmp.name, 'items_aus.json'),
+                                         PREFS_FILE=os.path.join(self.tmp.name, 'einstellungen.json'))
         self.patch.start()
         self.apps = []
 
@@ -195,7 +196,8 @@ class RouteTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.patch = mock.patch.object(S, 'EXCLUDED_FILE', os.path.join(cls.tmp.name, 'items_aus.json'))
+        cls.patch = mock.patch.multiple(S, EXCLUDED_FILE=os.path.join(cls.tmp.name, 'items_aus.json'),
+                                         PREFS_FILE=os.path.join(cls.tmp.name, 'einstellungen.json'))
         cls.patch.start()
         cls.app = S.App(quick_s=0.5, deep_s=0.5, procs=1)
         cls.srv = S.make_server(cls.app, port=0)

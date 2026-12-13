@@ -2,6 +2,15 @@
 
 Musketier Software (musketier.net) · inoffizielles Werkzeug für Deadly Days: Roadtrip
 
+## 1.2.6 – 13.12.2026
+- Rettungsmodus: Passen Felder oder Items nicht, probiert der Rechner selbst andere Lagen des Rasters durch, vergleicht
+  sie mit den Symbolen und nimmt die beste. Wird nichts besser, bleibt F9 gesperrt; geraten wird nie.
+- Eine FPS-Anzeige oder ein Overlay über einem Teil des Lagerkopfs stört die Erkennung nicht mehr.
+- „Erkennung prüfen“: Wählst du ein größeres Item, nimmt der Rechner die unsicheren Nachbarfelder selbst dazu. Geht eine
+  Zuweisung nicht, steht der Grund dauerhaft in der Karte.
+- Unbekannte Felder zeigen im Rucksack den echten Ausschnitt aus dem Spiel statt nur „Unknown“.
+- Kleine Rucksäcke werden nicht mehr riesig gezeichnet und verdecken den Knopf „Prüfen“ nicht mehr.
+
 ## 1.2.5 – 13.12.2026
 - Kleine, verwinkelte Rucksäcke mit wenigen Items werden vollständig erkannt. Vorher konnte das Raster um einige Pixel
   verrutschen: Felder fehlten, Waffen zerfielen in Teile und F9 war wegen „Unknown“ gesperrt.

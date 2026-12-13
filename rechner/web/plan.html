@@ -112,6 +112,7 @@ h3{font-size:15px}
 .it .tc,.it .bd{pointer-events:auto}
 .it .tc{position:absolute;background:var(--rc);border:0 solid rgba(255,255,255,.38)}
 .it img{position:absolute;left:50%;top:50%;image-rendering:pixelated;pointer-events:none;z-index:1}
+.it img.cut{width:100%;height:100%;transform:translate(-50%,-50%);object-fit:cover;border-radius:3px}
 .it .nm{position:absolute;inset:6%;display:grid;place-items:center;text-align:center;font-weight:700;font-size:12px;color:#14102a;z-index:1;overflow:hidden;line-height:1.1}
 .it.dim{opacity:.32}
 .it:focus-visible .tc{border-color:#fff}
@@ -525,8 +526,8 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   .cmp.res details[open]{padding-bottom:8px}
   .bags{flex:1;min-height:0;container-type:size;gap:12px}
   .bagw{height:100%;display:flex;flex-direction:column;align-items:center}
-  .bag{--p:14px;padding:var(--p);border-radius:16px;width:min(100%,calc((100cqh - 2 * var(--p)) * var(--c) / var(--r) + 2 * var(--p)))}
-  .bags.two .bag{width:min(100%,calc((100cqh - 2 * var(--p) - 24px) * var(--c) / var(--r) + 2 * var(--p)))}
+  .bag{--p:14px;padding:var(--p);border-radius:16px;width:min(100%,calc(var(--c) * 84px + 2 * var(--p)),calc((100cqh - 2 * var(--p)) * var(--c) / var(--r) + 2 * var(--p)))}
+  .bags.two .bag{width:min(100%,calc(var(--c) * 84px + 2 * var(--p)),calc((100cqh - 2 * var(--p) - 24px) * var(--c) / var(--r) + 2 * var(--p)))}
   .bag.howto-bag{width:min(100%,720px);margin:0 auto;max-height:100%;overflow:auto;align-self:center}
   .bag.howto-bag .empty{padding:28px 20px}
   .board{max-height:none}
@@ -763,7 +764,9 @@ function itemHtml(it, V, G, ctx) {
   const rel = hover === null || hover === it.k || isSrc || isDst;
   const cls = ['it', it.k === ctx.mainK && hover === null ? 'main-w' : '', hover === it.k ? 'cur' : isSrc ? 'src' : isDst ? 'dst' : '',
     it.unknown ? 'unknown' : it.unsure ? 'unsure' : '', rel ? '' : 'dim', ctx.act.has(it.k) ? 'act' : ''].filter(Boolean).join(' ');
-  const pic = badIcon.has(it.id) || it.unknown ? `<span class="nm">${esc(it.n)}</span>`
+  // Unbekannt: der echte Ausschnitt aus dem Spiel statt nur „Unknown“
+  const pic = it.unknown && !it.from_stash && it.c ? `<img class="cut" alt="" data-cut="1" src="/crop/${it.c.map(cn).join('-')}.png?v=${S.rev}">`
+    : badIcon.has(it.id) || it.unknown ? `<span class="nm">${esc(it.n)}</span>`
     : `<img alt="" data-id="${esc(it.id)}" src="/icons/${encodeURIComponent(it.id)}.png" style="width:${iw}%;height:${ih}%;transform:translate(-50%,-50%) rotate(${it.rr * 90}deg)">`;
   const label = `${it.n}, ${rn(it.r)}${it.from_stash ? ', aus dem Lager' : ''}${it.new ? ', kaputt' : ''}${it.unsure ? ', unsicher erkannt' : ''}`;
   const badges = (it.unsure || it.unknown ? '<span class="bd q" aria-hidden="true">?</span>' : '') +
@@ -1529,6 +1532,7 @@ function onDocClick(e) {         // Verweise [data-open], Tipp schliessen, Skali
     const id = o.dataset.open;
     if (id.startsWith('sec-')) return openSettings(id);
     const el = $(id); if (!el) return;
+    if (id === 'fixC' && $('drawer').classList.contains('open')) closeSettings();   // Karte liegt sonst hinter den Einstellungen
     el.scrollIntoView({block: 'start'});
     const f = el.querySelector('select,button,input'); if (f) f.focus({preventScroll: true});
     return;
@@ -1596,6 +1600,7 @@ const viewOfBoard = b => { if (!b || !S || !S.views) return null; return b.datas
 
 /* ---------- Korrekturen ---------- */
 let fixStale = false;
+let fixErr = '';                    // Grund, warum eine Berichtigung nicht ging: bleibt in der Karte stehen
 const freeFix = () => { const a = document.activeElement; if (a && a.closest('#fix')) a.blur(); };   // danach darf neu gezeichnet werden
 // Items, deren Wirkung an einem Level haengt: key = Feld im Serverstand, path = Anfrage zum Speichern
 const LEVELS = [
@@ -1635,7 +1640,8 @@ function drawFix() {
   $('fixHint').hidden = !nu && !askLvl;
   const hint = [nu ? `${nu} ${nu === 1 ? 'Item' : 'Items'} unsicher erkannt` : '', ...asks.map(q => `${q.item}: ${q.name} eintragen`)].filter(Boolean).join(' · ');
   setH('fixHint', hint ? `<p>⚠ ${hint}.</p><button type="button" class="btn small" data-open="fixC">Prüfen</button>` : '');
-  $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : !rows.length && askLvl ? `Alle Items erkannt. Es fehlt nur noch: ${asks.map(q => q.name).join(', ')}.` : rows.length ? 'Links der echte Ausschnitt aus dem Spiel. Stimmt es, „Bestätigen“; sonst richtiges Item und Seltenheit wählen. Fahr über eine Zeile: Das Item leuchtet im Rucksack.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
+  $('fixNote').classList.toggle('err-t', !!fixErr);
+  $('fixNote').textContent = fixErr ? '⚠ ' + fixErr : !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : !rows.length && askLvl ? `Alle Items erkannt. Es fehlt nur noch: ${asks.map(q => q.name).join(', ')}.` : rows.length ? 'Links der echte Ausschnitt aus dem Spiel. Stimmt es, „Bestätigen“; sonst richtiges Item und Seltenheit wählen; größere Items nehmen unsichere Nachbarfelder mit. Fahr über eine Zeile: Das Item leuchtet im Rucksack.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
   const opts = sel => CAT.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.n)}</option>`).join('');
   const lvlRow = asks.map(q => `<li data-ask="${q.key}">` + (q.cells.length ? `<img class="shot" src="/crop/${q.cells.join('-')}.png?v=${S.rev}" alt="Ausschnitt aus dem Spiel: ${q.item}" loading="lazy">`
     : `<img class="shot" src="/icons/${encodeURIComponent(q.id)}.png" alt="${q.item}">`) +
@@ -1967,8 +1973,10 @@ async function post(path, body, btn) {
     const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Unbekannter Fehler');
+    if (path === '/assign' || path === '/board') fixErr = '';
     apply(data, true);
   } catch (e) {
+    if (path === '/assign' || path === '/board') { fixErr = e.message; drawFix(); }
     errUntil = Date.now() + 8000; $('stat').classList.remove('quiet');
     $('status').textContent = 'Das hat nicht geklappt: ' + e.message;
     $('status').className = 'err-t';
@@ -2187,7 +2195,7 @@ document.addEventListener('focusin', e => {
     const n = document.querySelector(`.board[data-view="${b}"] .it[data-k="${hover}"]`); if (n) { n.focus({preventScroll: true}); tipFor(n); }
   }
 });
-document.addEventListener('error', e => { const img = e.target; if (img.tagName === 'IMG' && img.dataset.id && !badIcon.has(img.dataset.id)) { badIcon.add(img.dataset.id); draw(); drawSettings(); } }, true);
+document.addEventListener('error', e => { const img = e.target; if (img.tagName === 'IMG' && img.dataset.cut) { const s = document.createElement('span'); s.className = 'nm'; s.textContent = 'Unbekannt'; return img.replaceWith(s); } if (img.tagName === 'IMG' && img.dataset.id && !badIcon.has(img.dataset.id)) { badIcon.add(img.dataset.id); draw(); drawSettings(); } }, true);
 $('fix').addEventListener('click', e => {
   const lb = e.target.closest('button[data-act=lvl]');
   if (lb) {                                                   // Charakter-/Gefahrenlevel: speichern und neu rechnen
@@ -2205,6 +2213,8 @@ $('fix').addEventListener('click', e => {
   const hit = S.board.items.findIndex(it => (it.cells || []).map(String).sort().join(' ') === want);
   const cur = S.board.items[hit];                             // steht dort inzwischen ein anderes Item? Nie ueberschreiben
   if (hit < 0 || cur.id + '|' + cur.r !== li.dataset.was) { drawFix(); $('fixNote').textContent = 'Item hat sich inzwischen bewegt – F8 drücken, dann erneut prüfen.'; return; }
+  // Anderes Item gewaehlt: der Server legt seine Form ueber die Felder und nimmt unsichere Nachbarn dazu
+  if (id !== cur.id) { $('fixNote').textContent = 'Weise zu …'; return post('/assign', {cells: cur.cells.map(String), id, r, was: cur.id}, b); }
   const items = S.board.items.map((it, i) => i === hit ? {...it, id, r, unsure: false, corrected_from: it.corrected_from || it.id} : it);
   post('/board', {...S.board, items}, b);
 });

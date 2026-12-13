@@ -104,6 +104,7 @@ GOOD, USABLE = 2.6, 6.0                 # groesste Restabweichung: einfachstes M
 SCALES = (0.5, 2.6)                     # Bildschirmpixel je Referenzpixel
 SEARCH_EVERY_S = 2.0                    # volle Suche hoechstens so oft (Auto-Modus im Kampf)
 LUT_N = 65
+AGREE = 0.55                            # so viele Punkte einer Flaeche muessen dieselbe Farbe haben
 RESIZED = 'Das Spielfenster hat seine Größe geändert – F9 angehalten, bitte neu starten'
 VEILED = 'Das Spielbild ist abgedunkelt – offenes Fenster im Spiel schließen, dann F9. Ist es immer so: „Nur Anleitung“'
 DIMMED = 0.5                            # Kopf dunkler als dieser Anteil der Referenz: abgedunkelt durch ein Spielfenster
@@ -145,6 +146,19 @@ def spread(arr: np.ndarray, box, edges: bool = False) -> float:
         d = np.sort(((g - mids[i]) ** 2).sum(axis=1))
         inner += float(d[:int(len(d) * (1.0 if edges else 0.9))].sum())   # 10 % duerfen verdeckt sein (Zeiger)
     return inner / total
+
+
+def partly_visible(arr: np.ndarray, box) -> bool:
+    """Lagerkopf an der erwarteten Stelle, aber teilweise verdeckt (FPS-Anzeige, Overlay)? Zwei der vier Flaechen
+    muessen fast ganz einfarbig sein, alle mindestens gut zur Haelfte, und die Farben deutlich verschieden. Gemessen:
+    richtige Lage mit Overlay ueber einem Drittel 1,0/0,64/0,58/1,0; 3 % falsche Groesse 0,97/0,72/0,81/0,69."""
+    v, ok = _sample(arr, _HXY, box)
+    if not ok.all():
+        return False
+    mids = np.array([np.median(v[_HG == i], axis=0) for i in range(HEAD)])
+    share = np.array([(np.abs(v[_HG == i] - mids[i]).max(axis=1) <= 8).mean() for i in range(HEAD)])
+    apart = min(np.abs(mids[i] - mids[j]).max() for i in range(HEAD) for j in range(i))
+    return bool(share.min() >= AGREE and (share >= 0.95).sum() >= 2 and apart >= 10)
 
 
 def _box(scale, ox=0.0, oy=0.0):
@@ -196,7 +210,7 @@ def _whole(x, y, width):
 
 
 def group_colors(arr: np.ndarray, box) -> np.ndarray:
-    """Gemessene Farbe je Gruppe; NaN, wenn die Flaeche verdeckt ist (weniger als 60 % der Punkte einig) - z. B. liegt im
+    """Gemessene Farbe je Gruppe; NaN, wenn die Flaeche verdeckt ist (zu wenige Punkte einig, AGREE) - z. B. liegt im
     Belohnungs-Bildschirm etwas ueber dem Holz."""
     v, ok = _sample(arr, XY, box)
     out = np.full(PALETTE.shape, np.nan)
@@ -204,7 +218,7 @@ def group_colors(arr: np.ndarray, box) -> np.ndarray:
         g = v[(GROUP == i) & ok]
         if len(g) >= 10:
             mid = np.median(g, axis=0)
-            if (np.abs(g - mid).max(axis=1) <= 6).mean() >= 0.6:
+            if (np.abs(g - mid).max(axis=1) <= 6).mean() >= AGREE:
                 out[i] = mid
     return out
 
@@ -384,6 +398,9 @@ class Anpassung:
         if box is None and time.monotonic() - self._t >= SEARCH_EVERY_S:
             self._t = time.monotonic()
             box = locate(arr, [])
+        if box is None:                                       # Kopf teilweise verdeckt: nur an bekannter Stelle annehmen
+            box = next((b for b in (default, self.box) if b is not None and partly_visible(arr, b)
+                        and fit(group_colors(arr, b)) is not None), None)
         self.found = box is not None
         if box is None:
             return
