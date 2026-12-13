@@ -1,9 +1,8 @@
 # Deadly Days: Roadtrip – Backpack Calculator (Rucksack-Rechner)
 
-**Free, offline backpack optimizer and inventory build planner for _Deadly Days: Roadtrip_.**
-Press **F8** in the bus inventory: the tool reads your backpack, stash and workbench from the game window, computes the
-strongest item layout and shows you step by step how to get there. Press **F9** and it can rearrange the backpack for
-you: it sells, repairs, merges, upgrades and places items. **F10** stops at once.
+**The free backpack helper for _Deadly Days: Roadtrip_: press one key and see the strongest way to arrange your items.**
+
+![The finished plan: stash on the left, best backpack layout in the middle, upgrades and steps on the right](docs/bilder/plan.png)
 
 [![Tests](https://github.com/DartagnanXE/deadly-days-roadtrip-backpack-calculator/actions/workflows/tests.yml/badge.svg)](https://github.com/DartagnanXE/deadly-days-roadtrip-backpack-calculator/actions/workflows/tests.yml)
 ![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%2F11-blue)
@@ -19,8 +18,52 @@ you: it sells, repairs, merges, upgrades and places items. **F10** stops at once
 
 ---
 
+## Made by a fan, for other players
+
+I love this game, and I built this tool for everyone who wants to enjoy all of it:
+
+- **Puzzles aren't your thing?** Fitting dozens of items together so that they boost each other is hard. The tool does
+  the thinking, you play the game.
+- **You want to see how far a build can go?** Let it work out the strongest layout and push the limits.
+
+> ⚠️ **Fair warning: this can make the game feel too easy.** The tool optimizes your set so strongly that parts of the
+> game may lose their challenge. If working out the backpack is the fun part for you, try it without the tool first, or
+> use “Guide only” and take just the hints you want.
+
+## How it works, in plain words
+
+1. **Press F8.** The tool looks at your inventory, like a friend looking over your shoulder, and recognises your items.
+2. **It tries thousands of layouts** and keeps the best one. Lines show which item boosts which.
+3. **You choose:** follow the step list yourself (“Guide only”), or press **F9** and let the tool move the items with
+   the mouse (“Automatic”). **F10** stops it at any time, and the final “Confirm” in the game is always yours.
+
+“Automatic” also **sells** items the plan doesn't need. Start with “Guide only”, and mark favourites as “Keep”.
+
+**Before and after** – same backpack, better neighbours, plus unused items from the stash:
+
+![Left: the backpack as it was. Right: the plan, with more connections between the items](docs/bilder/vorher-nachher.png)
+
+In this example the tool's own value model rates the new layout 2.3 times as high. That is a calculation, not a
+measurement in the game.
+
+**Not sure about an item? It asks you.** You see the real cut-out from your game and confirm or correct it:
+
+![A full late-game backpack with the check card on the right](docs/bilder/erkennung-pruefen.png)
+
+## Looking for a cheat, hack, mod or trainer?
+
+Then this may be what you need, but it works differently. It is **not** a mod and **not** a memory hack: no god mode,
+no free items, no changed game files or saves. It only gets the most out of the items you already have. It reads the
+picture of the game window and, if you want, moves the mouse like you would. Many will still call that a cheat, and
+that's fine: use it for your own fun, and agree on it first when you play with others.
+
+---
+
 ## Contents
 
+- [Made by a fan, for other players](#made-by-a-fan-for-other-players)
+- [How it works, in plain words](#how-it-works-in-plain-words)
+- [Looking for a cheat, hack, mod or trainer?](#looking-for-a-cheat-hack-mod-or-trainer)
 - [What it does](#what-it-does)
 - [Features in detail](#features-in-detail)
 - [Quick start](#quick-start)
@@ -67,6 +110,8 @@ The Backpack Calculator solves that puzzle for you:
   expansions whose outline is partly covered by an on-screen hint (recognised by their slots).
 - **Counters read from the screen:** stash fill (e.g. `23/5`) and your current **scrap**, using learned digit
   templates.
+- **Check card:** items the tool is unsure about are shown as a real cut-out from your game to confirm or correct. Until
+  then they are never sold or merged.
 - **Count check with fallback:** if the tool sees fewer stash items than the game reports, it still works. Items it
   could not see stay where they are, and their stash space is kept free in the plan.
 - **Auto mode (optional):** watches the inventory and re-plans when something changes, including small local moves
@@ -83,6 +128,7 @@ The Backpack Calculator solves that puzzle for you:
   - **Treasure chest:** recognised as a full 3×2 item; its crit bonus is scaled with your scrap.
   - **Gear (cog):** chain reaction between marked triggerable items counts in the score.
   - **Syringe (life steal)** on the strongest weapon can be made mandatory (on by default).
+  - **Sheriff star** and **alarm light** depend on your character level and threat level; the tool asks once.
   - **Shield generator** only repairs with marked armor items; armor costs a little speed (−3 % per armor).
 - **Play-style profiles** (Damage / Balanced / Survival) and adjustable weights (armor, shield regeneration,
   healing …). **Weapon mode:** ranged only, melee only, or all.
@@ -231,7 +277,7 @@ python werkzeuge\make_package.py   :: ZIP with exe, license, third-party notices
 ## Known limits
 
 - Only tested at 1920×1080. Values are a computed model, not measurements in the game.
-- Some rare items have no effect in the model yet (e.g. hand mirror, lucky clover, radar).
+- Some rare items have no effect in the model yet (e.g. hand mirror, lucky clover, WiFi repeater).
 - Co-op detection and scaling mode are experimental.
 - Interface language: German.
 
@@ -239,8 +285,11 @@ python werkzeuge\make_package.py   :: ZIP with exe, license, third-party notices
 
 ## FAQ
 
-**Is this a cheat?** It is a planner that looks at screenshots and moves the mouse the way you would. It doesn't read
-or change game memory or files, and it never presses “Confirm”. Use “Guide only” if you prefer to do every move yourself.
+**Is this a cheat?** It gives you a strong advantage, so you can see it that way. Technically it is a planner that looks at
+screenshots and moves the mouse the way you would. It doesn't read or change game memory, never changes game files, and
+never presses “Confirm”. Use “Guide only” if you prefer to do every move yourself.
+
+**Will it ruin the game for me?** It can make the game feel too easy. If that bothers you, use it only when you are stuck.
 
 **Why does it need my game installation?** Item stats, names and icons belong to the game's rights holders, so they
 are not distributed here. The tool reads them locally from your copy.
@@ -259,12 +308,14 @@ yourself.
 - Contains the Kraken/Oodle decompressor **ooz** by Powzix (GPLv3), see [`ooz/`](ooz/).
 - Third-party licenses of the Windows package: `werkzeuge/paket/DRITTANBIETER.txt`.
 - *Deadly Days: Roadtrip* is a game by **Pixelsplit** (publisher: Sidekick Publishing), © Pixelsplit Games GmbH.
-  Game title, item names, icons and values belong to their rights holders. This repository contains none of them.
+  Game title, item names, icons and values belong to their rights holders. This repository contains no game files;
+  the screenshots show the tool in use and therefore also some item icons.
 - Made by **Musketier Software** · [musketier.net](https://musketier.net)
 
 <sub>Keywords: Deadly Days Roadtrip backpack calculator, backpack optimizer, inventory optimizer, inventory planner,
 build planner, best build, item layout, auto arrange, inventory tetris, upgrade planner, merge planner, scrap,
-roguelite, survivors-like, Steam, Windows tool, Rucksack-Rechner, Rucksack Optimierer, Inventar Planer.</sub>
+cheat, cheats, hack, mod, trainer alternative, help, guide, tips, best items, synergies,
+roguelite, survivors-like, Steam, Windows tool, Rucksack-Rechner, Rucksack Optimierer, Inventar Planer, Hilfe, Tipps, bester Build, Cheat, Hack, Mod.</sub>
 
 ---
 
@@ -272,15 +323,57 @@ roguelite, survivors-like, Steam, Windows tool, Rucksack-Rechner, Rucksack Optim
 
 # Deutsch: Rucksack-Rechner für Deadly Days: Roadtrip
 
-**Kostenloser Offline-Rucksack-Optimierer und Build-Planer für _Deadly Days: Roadtrip_.**
-Im Bus-Inventar **F8** drücken: Der Rechner liest Rucksack, Lager und Werkbank aus dem Spielfenster, rechnet die
-stärkste Anordnung aus und zeigt Schritt für Schritt, wie du dorthin kommst. Mit **F9** baut er auf Wunsch selbst um:
-verkaufen, reparieren, zusammenführen, aufwerten, einsortieren. **F10** hält sofort an.
+**Der kostenlose Rucksack-Helfer für _Deadly Days: Roadtrip_: eine Taste drücken und sehen, wie deine Items am
+stärksten zusammenpassen.**
+
+![Der fertige Plan: links das Lager, in der Mitte der beste Rucksack, rechts Aufwertungen und Schritte](docs/bilder/plan.png)
 
 > **Inoffizielles Fan-Werkzeug**, nicht von Pixelsplit oder Sidekick Publishing. Es enthält **keine Spieldateien**:
 > Item-Daten und -Bilder liest der Rechner einmal aus **deiner eigenen** Spielinstallation.
 
 **Download:** [neueste Version (Windows-ZIP)](https://github.com/DartagnanXE/deadly-days-roadtrip-backpack-calculator/releases/latest)
+
+## Von einem Fan für andere Spieler
+
+Ich mag dieses Spiel sehr und habe den Rechner für alle gebaut, die es ganz erleben wollen:
+
+- **Knobeln liegt dir nicht?** Dutzende Items so zu legen, dass sie sich gegenseitig verstärken, ist schwer. Das
+  Tüfteln übernimmt der Rechner, du spielst.
+- **Du willst wissen, was geht?** Lass dir die stärkste Anordnung ausrechnen und reize die Grenzen aus.
+
+> ⚠️ **Ehrliche Warnung: Das Spiel kann damit zu einfach wirken.** Der Rechner optimiert dein Set so stark, dass manche
+> Stellen ihren Reiz verlieren können. Wenn dir gerade das Tüfteln am Rucksack Spaß macht, spiel erst ohne ihn oder nimm
+> „Nur Anleitung“ und such dir einzelne Tipps heraus.
+
+## So funktioniert es, einfach erklärt
+
+1. **F8 drücken.** Der Rechner schaut auf dein Inventar, wie ein Freund, der dir über die Schulter sieht, und erkennt
+   deine Items.
+2. **Er probiert tausende Anordnungen durch** und behält die beste. Linien zeigen, welches Item welches verstärkt.
+3. **Du entscheidest:** Bau nach der Schrittliste selbst um („Nur Anleitung“), oder drück **F9** und der Rechner bewegt
+   die Items mit der Maus („Automatisch umbauen“). **F10** hält jederzeit an, und „Bestätigen“ im Spiel drückst immer du.
+
+„Automatisch umbauen“ **verkauft** auch Items, die der Plan nicht braucht. Fang mit „Nur Anleitung“ an und stell
+Lieblings-Items auf „Behalten“.
+
+**Vorher und nachher** – derselbe Rucksack mit besseren Nachbarn und ungenutzten Items aus dem Lager:
+
+![Links der Rucksack vorher, rechts der Plan mit mehr Verbindungen zwischen den Items](docs/bilder/vorher-nachher.png)
+
+In diesem Beispiel bewertet der Rechner die neue Anordnung 2,3-mal so hoch. Das ist gerechnet, nicht im Spiel gemessen.
+
+**Bei einem Item unsicher? Dann fragt er dich.** Du siehst den echten Ausschnitt aus deinem Spiel und bestätigst oder
+berichtigst ihn:
+
+![Ein voller Rucksack spät im Spiel, rechts die Karte „Erkennung prüfen“](docs/bilder/erkennung-pruefen.png)
+
+## Du suchst einen Cheat, Hack, Mod oder Trainer?
+
+Dann könnte das hier passen, es funktioniert aber anders. Der Rechner ist **kein** Mod und **kein** Speicher-Hack: keine
+Unverwundbarkeit, keine geschenkten Items, keine veränderten Spieldateien oder Spielstände. Er holt nur das Beste aus
+den Items heraus, die du schon hast. Dafür liest er das Bild des Spielfensters und bewegt auf Wunsch die Maus, so wie du
+es tun würdest. Manche nennen auch das einen Cheat, und das ist in Ordnung: Nutz ihn für deinen eigenen Spaß und sprich
+dich vorher ab, wenn du mit anderen spielst.
 
 ## Was er kann
 
@@ -350,5 +443,6 @@ Windows 10/11 (64 Bit), Deadly Days: Roadtrip über Steam, Spiel in 1920×1080, 
 ## Lizenz
 
 GNU GPL v3. Enthält ooz (GPLv3). *Deadly Days: Roadtrip* ist ein Spiel von Pixelsplit (Publisher: Sidekick
-Publishing); Spieltitel, Item-Namen, -Bilder und -Werte gehören ihren Rechteinhabern und liegen hier nicht bei.
+Publishing); Spieltitel, Item-Namen, -Bilder und -Werte gehören ihren Rechteinhabern. Spieldateien liegen hier nicht
+bei; die Bildschirmfotos zeigen den Rechner im Einsatz und damit auch einige Item-Bilder.
 Herausgeber: **Musketier Software** · [musketier.net](https://musketier.net)
