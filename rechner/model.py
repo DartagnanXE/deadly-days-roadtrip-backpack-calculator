@@ -63,6 +63,9 @@ WEIGHTS = dict(pierce_per=0.10, pierce_cap=0.8, bounce_keep=0.8, bounce_hit=0.7,
                # Sheriffstern: Nachladedauer -0,5 % je Charakterlevel (Tooltip zeigt den Wert, z. B. 181,5 % = Level
                # 363). Standard Level 100 = 0.5 (Vorgabe 13.12.); in der Oberflaeche als Level einstellbar
                sheriff_reload=0.5,
+               # Warnlampe: +1 % Schaden, +0,5 % Angriffstempo je aktuellem GEFAHRENLEVEL (Spieldaten). Standard 50
+               # (Spielervorgabe 13.12.); in der Oberflaeche einstellbar
+               threat=50.0,
                explosion_targets=1.5, sprint_per_s=0.2, w_thrown=0.5, w_speed=0.5, range_exp=0.35, w_util=0.03,
                # Panzerung: Schutz = Panzerung + Schild-Reparaturen je Kampfminute; Wertung (1+Schutz)^w_armor
                w_armor=0.25, regen_window=1.0, regen_full_at=2.0, w_heal=0.05,
@@ -79,7 +82,7 @@ BALANCED = True
 # Auf der Seite einstellbar, mit erlaubtem Bereich
 TUNABLE = dict(w_thrown=(0.0, 2.0), w_speed=(0.0, 2.0), explosion_targets=(0.0, 10.0), range_exp=(0.0, 2.0),
                w_util=(0.0, 0.2), w_armor=(0.0, 2.0), regen_window=(0.0, 5.0), w_heal=(0.0, 0.5),
-               w_lifesteal=(0.0, 2.0), sheriff_reload=(0.0, 5.0))
+               w_lifesteal=(0.0, 2.0), sheriff_reload=(0.0, 5.0), threat=(0.0, 1000.0))
 HEAL_IDS = {'HealthKit', 'Bandage', 'BloodBag'}                  # eigenes Gewicht w_heal
 ARMOR_FD = {'BodyArmor': 'FD_BodyArmor_Armor', 'HeavyBoots': 'FD_HeavyBoots_Armor', 'SpaceSuite_Character': 'FD_SpaceSuit_Armor'}
 # Ueberleben/Nutzen ohne Schadenswert (Heilung, Ruestung, Schuhe, Essen, Schild, Magnet, Guertel): je Item im
@@ -89,7 +92,7 @@ UTILITY_IDS = {'HealthKit', 'Bandage', 'BloodBag', 'ShieldGenerator', 'Magnet', 
                'TrooperHelmet', 'Socks', 'Rollerblades', 'Coffee', 'Spring'}
 # Ohne Schadenswert, bisher ganz ohne Wirkung im Modell (live 12.12.: Verdorbenes Herz angefragt): Ueberleben,
 # Wirtschaft, Bewegung. Pauschal als Nutzen (NEEDS_REVIEW: genauer Wert). Mechanik-Items (Plasmahand, Blutige Hand,
-# WLAN-Repeater, Handspiegel, Hammer, Warnlampe, Boxhandschuh, Gluecksklee) brauchen eigene Regeln, nicht hier.
+# WLAN-Repeater, Handspiegel, Hammer, Boxhandschuh, Gluecksklee) brauchen eigene Regeln, nicht hier.
 UTILITY_IDS |= {'RottenHeart', 'Pizza', 'GhostSheet', 'ZombieBloodBag', 'EmptyBloodBag', 'Surfboard',
                 'LotteryTicket', 'Radar', 'SmallPresent', 'LongPresent'}
 UTILITY_TAGS = {'Armor', 'Footwear', 'Food'}
@@ -689,6 +692,20 @@ def has_deactivation_rule(insts) -> bool:
     return sum(1 for i in insts if i.id == MAGNET) >= 2 or any(i.id == TESLA for i in insts)
 
 
+ALARM = 'Alarm'
+
+
+def alarm_bonus(lamps, WG):
+    """Warnlampe(n) im Rucksack: (Schaden, Angriffstempo) zusaetzlich fuer alle Waffen des Spielers, wie andere
+    Prozent-Boni addiert. Keine Markierungsform in den Spieldaten -> wirkt ohne Markierung (NEEDS_REVIEW: ob auch
+    Wurf-Items zaehlen; hier nicht gewertet). IncEval ruft dieselbe Funktion (Bitgleichheit)."""
+    if not lamps:
+        return 0.0, 0.0
+    level = WG.get('threat', 0.0)
+    return (sum(val('FD_Alarm_Damage', i.r) * level for i in lamps),
+            sum(val('FD_Alarm_AttackSpeed', i.r) * level for i in lamps))
+
+
 def chest_active(on, marked):
     """Wirksame Schatzkisten (k-Reihenfolge): nicht von einer anderen Schatzkiste markiert (Spieltext)."""
     chests = [i for i in on if i.id == CHEST]
@@ -721,9 +738,12 @@ def _hands_and_weapons(on, B, side, WG):
             if i.id == 'Scope':
                 rate = B[i.k]['gem'] * WG['xp_pickups_per_s'] + B[i.k]['chain']
                 crit_all += val('FD_Scope_CritChance', i.r) * min(1.0, rate / (1 / 1.5)) * min(1.0, 1.0 / 1.5 * 1.5)
+        lamp_dmg, lamp_aps = alarm_bonus([i for i in grp if i.id == ALARM], WG)
         for i in grp:
             if is_weapon(i.id):
                 B[i.k]['crit'] += crit_all
+                B[i.k]['dmg'] += lamp_dmg
+                B[i.k]['aps'] += lamp_aps
         t, eq, u = _weapons(grp, B, hands_avail, WG)
         total += t
         equipped.update(eq)
@@ -747,7 +767,7 @@ def has_model_effect(item_id: str) -> bool:
     if is_weapon(item_id) and weapon_base(item_id, r) is not None:
         return True                                      # Waffe ohne Kampfdaten (z. B. Pizza, Orbiter): weiter pruefen
     if (item_id in THROW_IV or item_id in TRIGGER_IV or item_id in ARMOR_FD or item_id in HEAL_IDS
-            or is_utility(item_id) or item_id in (CHEST, GEAR, VOID, 'ShieldGenerator', 'RobotArm')):
+            or is_utility(item_id) or item_id in (CHEST, GEAR, VOID, ALARM, 'ShieldGenerator', 'RobotArm')):
         return True
     src = Inst(0, item_id, r)
     for tid in ITEMS:

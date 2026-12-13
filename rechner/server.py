@@ -675,6 +675,16 @@ def carry_unsure(cur_items: list, new_items: list) -> list:
     return [i if i.get('corrected_from') or key(i) not in fresh else {**i, 'unsure': fresh[key(i)]} for i in cur_items]
 
 
+def _is_level(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= LEVEL_MAX
+
+
+def _saved_level(key):
+    """Gespeichertes Level aus den Einstellungen; None = nie eingetragen (die Pruefkarte fragt dann)."""
+    v = _load_prefs().get(key)
+    return v if _is_level(v) else None
+
+
 def _disabled_cells(board) -> set:
     """Felder der vom Spiel abgeschalteten (grauen) Items, unabhaengig von der Reihenfolge der Liste."""
     return {tuple(sorted(map(str, i.get('cells') or []))) for i in board.get('items') or [] if i.get('disabled')}
@@ -799,9 +809,10 @@ class App:
         self.last_sweep = None                         # Zeitpunkt des letzten vollstaendigen F8-Scans (F9 nutzt ihn)
         # Charakterlevel (Sheriffstern: Nachladedauer -0,5 % je Level); None = noch nie eingetragen -> Pruefkarte fragt
         self.level_lock = threading.Lock()
-        _lv = _load_prefs().get('char_level')
-        self.char_level = _lv if isinstance(_lv, int) and not isinstance(_lv, bool) and 0 <= _lv <= LEVEL_MAX else None
+        self.char_level, self.threat_level = _saved_level('char_level'), _saved_level('threat_level')   # None = nie
         self.weights = {} if self.char_level is None else {'sheriff_reload': self.char_level * LEVEL_RELOAD}
+        if self.threat_level is not None:
+            self.weights['threat'] = self.threat_level
         self.corrections = {}
         self.plan = None                  # dict(place, lval, score, t = Zeitpunkt der letzten Verbesserung)
         self.job_t0 = time.monotonic()    # Beginn der laufenden Rechnung (F9: Tendenz abwarten)
@@ -1927,9 +1938,18 @@ class App:
         _save_prefs({**_load_prefs(), 'repair_mult': {'n': n, 'src': src}})
         LOG.info('Reparatur-Faktor x%d (%s)', n, src)
 
+    def set_threat(self, level):
+        """Gefahrenlevel eingetragen (Warnlampe): dauerhaft merken und neu rechnen."""
+        if not _is_level(level):
+            raise ValueError(f'Gefahrenlevel muss eine ganze Zahl von 0 bis {LEVEL_MAX} sein')
+        with self.level_lock:
+            _save_prefs({**_load_prefs(), 'threat_level': level})
+            self.threat_level = level
+            self.set_settings({'threat': level})
+
     def set_level(self, level):
         """Charakterlevel eingetragen: dauerhaft merken und neu rechnen."""
-        if not isinstance(level, int) or isinstance(level, bool) or not 0 <= level <= LEVEL_MAX:
+        if not _is_level(level):
             raise ValueError(f'Charakterlevel muss eine ganze Zahl von 0 bis {LEVEL_MAX} sein')
         with self.level_lock:                            # Level und Faktor immer gemeinsam (zwei Klicks kurz nacheinander)
             _save_prefs({**_load_prefs(), 'char_level': level})
@@ -2377,7 +2397,7 @@ class App:
                         coop=dict(mode=self.coop_mode, cross=self.coop_cross,
                                   active=M.coop_config(self.board_up) if self.board_up else None),
                         scrap=self.scrap, economy=self.econ_eff(),
-                        repair_mult=dict(n=self.repair_mult, src=self.repair_mult_src), char_level=self.char_level,
+                        repair_mult=dict(n=self.repair_mult, src=self.repair_mult_src), char_level=self.char_level, threat_level=self.threat_level,
                         sweep=self.sweep_status, werkbank=UP.werkbank_state(),
                         build=dict(self.build_info), build_result=self.build_result, game=game, deep=self._deep_view(),
                         scale=self.scale_state(game),
@@ -2534,8 +2554,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/board':
                 self.app.set_board(body)
             elif path == '/settings':
-                if 'sheriff_reload' in body:             # folgt allein aus dem Charakterlevel
-                    raise ValueError('Sheriffstern: bitte das Charakterlevel eintragen')
+                if 'sheriff_reload' in body or 'threat' in body:     # folgen allein aus /level und /threat
+                    raise ValueError('Bitte Charakterlevel bzw. Gefahrenlevel eintragen')
                 self.app.set_settings(body)
             elif path == '/stop':
                 self.app.stop_now()
@@ -2589,6 +2609,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.set_day(body.get('day'))
             elif path == '/level':
                 self.app.set_level(body.get('level'))
+            elif path == '/threat':
+                self.app.set_threat(body.get('level'))
             elif path == '/scan':
                 self.app.sweep_scan() if body.get('sweep') else self.app.scan()
             else:

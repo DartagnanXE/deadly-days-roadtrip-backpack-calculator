@@ -209,5 +209,38 @@ class SheriffStarTest(unittest.TestCase):
         self.assertIn('sheriff_reload', M.TUNABLE)
 
 
+class AlarmTest(unittest.TestCase):
+    """Spielerhinweis 13.12.: Warnlampe (+1 % Schaden, +0,5 % Angriffstempo je Gefahrenlevel) zaehlte 0."""
+    GUN = {'id': 'LMG', 'r': 'Rare', 'cells': ['C3', 'D3', 'E3', 'F3'], 'rot': 0}
+    LAMP = {'id': 'Alarm', 'r': 'Special', 'cells': ['I8', 'J8', 'I9', 'J9']}     # weit weg: wirkt ohne Markierung
+
+    def run_at(self, items, threat):
+        st = M.load_board({'grid': {'cols': 10, 'rows': 10}, 'items': items})
+        wg = M.make_weights({'threat': threat})
+        s, d = M.evaluate(st['insts'], st['place'], st['cellset'], detail=True, weights=wg)
+        ev, inc = IE.make_evaluator(st['insts'], st['cellset'], st['place'], wg)
+        self.assertTrue(inc)                                  # schnelle Suche bleibt moeglich
+        self.assertEqual(ev.score, s)
+        return s, next(b for k, b in d['B'].items() if k == next(i.k for i in st['insts'] if i.id == 'LMG'))
+
+    def test_bonus_follows_threat_level(self):
+        self.assertTrue(M.has_model_effect('Alarm'))
+        plain, _ = self.run_at([self.GUN], 200)
+        self.assertEqual(self.run_at([self.GUN, self.LAMP], 0)[0], plain)
+        low, _ = self.run_at([self.GUN, self.LAMP], 50)
+        high, b = self.run_at([self.GUN, self.LAMP], 200)
+        self.assertLess(plain, low)
+        self.assertLess(low, high)
+        self.assertAlmostEqual(b['dmg'], 2.0, places=5)       # 200 x 1 %
+        self.assertAlmostEqual(b['aps'], 1.0, places=5)       # 200 x 0,5 %
+
+    def test_search_takes_lamp_out_of_stash(self):
+        from rechner import optimizer as O
+        board = {'grid': {'cols': 10, 'rows': 10}, 'cells_usable': [f'{c}{r}' for c in 'CDEFGH' for r in range(3, 8)],
+                 'items': [self.GUN], 'stash': [{'id': 'Alarm', 'r': 'Special'}]}
+        res = O.optimize(board, seconds=1.0, procs=1)
+        self.assertIn('Alarm', [i['id'] for i in res['board']['items']])
+
+
 if __name__ == '__main__':
     unittest.main()

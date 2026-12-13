@@ -2,6 +2,12 @@
 
 Musketier Software (musketier.net) · inoffizielles Werkzeug für Deadly Days: Roadtrip
 
+## 1.2.1 – 13.12.2026
+- Warnlampe wird gewertet: je Gefahrenlevel +1 % Schaden und +0,5 % Angriffstempo für alle deine Waffen. Vorher zählte
+  sie 0 und blieb im Lager liegen. Liegt sie im Rucksack oder Lager, fragt „Erkennung prüfen“ einmal nach deinem
+  Gefahrenlevel (Standard: 50); ändern kannst du es jederzeit in den Einstellungen unter „Lager und Schrott“.
+  Annahme: Wurf-Items bekommen den Bonus nicht.
+
 ## 1.2.0 – 13.12.2026
 Update per Knopfdruck, ohne Neuinstallation.
 - Unten „Nach Update suchen“: prüft (nur auf Knopfdruck) bei GitHub, lädt den Patch, prüft die Signatur des

@@ -211,7 +211,7 @@ class IncEvalTest(unittest.TestCase):
 
     ZOO = [('ShieldGenerator', 'Epic'), ('BodyArmor', 'Rare'), ('Dumbell', 'Rare'), ('RobotArm', 'Rare'),
            ('Scope', 'Rare'), ('Yoyo', 'Epic'), ('Spring', 'Rare'), ('Socks', 'Rare'), ('LightningShoes', 'Rare'),
-           ('Razorblade', 'Rare'), ('Gem', 'Rare'), ('TommyGun', 'Rare'), ('Molotov', 'Rare')]
+           ('Razorblade', 'Rare'), ('Gem', 'Rare'), ('TommyGun', 'Rare'), ('Molotov', 'Rare'), ('Alarm', 'Special')]
 
     def board(self):
         with open(os.path.join(ROOT, 'tests', 'data', 'bench_ctl_t0.json'), encoding='utf-8') as f:

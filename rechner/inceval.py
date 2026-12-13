@@ -6,7 +6,7 @@ wie 'A0' -> y = -1 sind erlaubt):
 - je Quelle die wirksamen ausgehenden Kanten out[s] = {Ziel: Yoyo-Abstand}, je Ziel die eingehenden inc[t],
 - je Ziel die Buff-Summe fold[t] aus den Eingangskanten (Quellen in aufsteigendem k wie model._buffs), auf der
   Quellseite Schild-Zaehler ssrc[s] und markierte Schuhe feet[s] (Sprungfeder),
-- gecachte Waffen-DPS wd[k] = (crit_all, dps, Haende) und Wurf-/Ausloese-Werte od[k] = (crit_all, d).
+- gecachte Waffen-DPS wd[k] = (Schluessel aus Krit/Warnlampe, dps, Haende) und Wurf-/Ausloese-Werte od[k] = (crit_all, d).
 
 apply(changes) raeumt die alten Plaetze, setzt die neuen und rechnet nur betroffene Quellen (bewegte und solche
 mit Markierung auf geaenderten Zellen) und Ziele mit geaenderten Eingangskanten neu. Jede Aenderung kommt in ein
@@ -123,6 +123,7 @@ class IncEval:
         self.L_spring = ks(lambda i: i.id == 'Spring')
         self.L_util = ks(lambda i: M.is_utility(i.id))
         self.L_heal = ks(lambda i: i.id in M.HEAL_IDS)
+        self.L_alarm = ks(lambda i: i.id == M.ALARM)
         self.L_syringe = ks(lambda i: i.id == 'Syringe')
         self.L_chest = ks(lambda i: i.id == M.CHEST)
         self.L_gear = ks(lambda i: i.id == M.GEAR)
@@ -327,15 +328,25 @@ class IncEval:
         return b
 
     # ---------- Ableitungen (wie model.evaluate) ----------
-    def _eff(self, k, crit_all):
-        """Buff-Vektor von Item k wie B[k] in model.evaluate (Eingang + Quellseite + Scope-Krit fuer Waffen)."""
+    def _eff(self, k, crit_all, lamp=(0.0, 0.0)):
+        """Buff-Vektor von Item k wie B[k] in model.evaluate (Eingang + Quellseite + Scope-Krit und Warnlampe fuer
+        Waffen)."""
         b = dict(self.fold[k])
         b['shield'] += self.ssrc[k]
         if k in self.chain:
             b['chain'] = self.chain[k]
         if self.isw[k]:
             b['crit'] += crit_all
+            b['dmg'] += lamp[0]
+            b['aps'] += lamp[1]
         return b
+
+    def _lamp(self, side=None):
+        """Bonus der platzierten Warnlampen (je Spieler) wie in model._hands_and_weapons."""
+        if not self.L_alarm:
+            return 0.0, 0.0
+        return M.alarm_bonus([self.insts[k] for k in self.L_alarm
+                              if self.pl[k] is not None and (side is None or self._side(k) == side)], self.WG)
 
     def _side(self, k):
         """Koop: Spieler (0/1) des platzierten Items k nach seiner linken Kante (wie model.coop_side)."""
@@ -360,12 +371,13 @@ class IncEval:
     def _weapons(self, crit_all, hands_avail, side=None):
         """(Summe der ausgeruesteten DPS, benoetigte Haende aller Waffen) wie model._weapons; side: nur Spieler."""
         pl, wd, J, weap = self.pl, self.wd, self.J, []
+        lamp = self._lamp(side)
         for k in self.L_weap:
             if pl[k] is None or (side is not None and self._side(k) != side):
                 continue
-            r, key = wd[k], (crit_all, self._wgc['crit_mult'])
+            r, key = wd[k], (crit_all, self._wgc['crit_mult'], lamp)
             if r is None or r[0] != key:
-                r = (key, *weapon_dps(self.insts[k], self.wb[k], self._eff(k, crit_all), self._wgc))
+                r = (key, *weapon_dps(self.insts[k], self.wb[k], self._eff(k, crit_all, lamp), self._wgc))
                 J.append((wd, k, wd[k]))
                 wd[k] = r
             weap.append((r[1], r[2], k))

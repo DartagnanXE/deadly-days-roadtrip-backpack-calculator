@@ -839,6 +839,31 @@ class CharLevelTest(unittest.TestCase):
             self.assertEqual(post('/level', bad), 400)
 
 
+class ThreatLevelTest(unittest.TestCase):
+    def test_default_persisted_and_independent_of_char_level(self):
+        with __import__('tempfile').TemporaryDirectory() as tmp, \
+                mock.patch.object(S, 'PREFS_FILE', os.path.join(tmp, 'prefs.json')):
+            a = S.App(quick_s=0.3, deep_s=0.3, procs=1)
+            try:
+                self.assertIsNone(a.state()['threat_level'])
+                self.assertEqual(a.state()['weights']['threat'], 50)               # Standard (Spielervorgabe)
+                a.set_level(363)
+                a.set_threat(200)
+                for bad in (-1, 1001, True, '5', None, 2.5):
+                    with self.assertRaises(ValueError):
+                        a.set_threat(bad)
+            finally:
+                a.shutdown()
+            b = S.App(quick_s=0.3, deep_s=0.3, procs=1)                             # wie nach einem Neustart
+            try:
+                st = b.state()
+                self.assertEqual((st['char_level'], st['threat_level']), (363, 200))
+                self.assertEqual(st['weights']['threat'], 200)
+                self.assertAlmostEqual(st['weights']['sheriff_reload'], 1.815)
+            finally:
+                b.shutdown()
+
+
 class DisabledOrderTest(unittest.TestCase):
     def test_grey_flag_follows_item_not_list_position(self):
         """GPT-Fund 13.12.: gleiche Anordnung, Liste anders sortiert, anderes Item grau -> Schutz muss mitwandern."""

@@ -187,7 +187,8 @@ svg.ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-in
 .fix li.off{border-left-color:var(--mute)}
 .fix .shot{display:block;max-width:132px;max-height:132px;border-radius:6px;border:1px solid var(--line);image-rendering:pixelated;background:#000}
 .fix .fixb{display:grid;gap:6px;min-width:0}
-.fix .fixsel{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr) auto;gap:6px;align-items:center}
+.fix .fixsel{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.fix .fixsel select{flex:1 1 92px;min-width:0;max-width:100%}
+.fix .lvlsel input{flex:1 1 72px;min-width:72px;max-width:120px;box-sizing:border-box}
 .fix small{display:block;color:var(--mute);font-size:12px}
 select,input[type=number]{min-height:40px;padding:0 8px;border-radius:var(--r1);border:1px solid var(--line);background:#0b0c2a}
 input[type=number]{width:6em}
@@ -1595,6 +1596,13 @@ const viewOfBoard = b => { if (!b || !S || !S.views) return null; return b.datas
 
 /* ---------- Korrekturen ---------- */
 let fixStale = false;
+const freeFix = () => { const a = document.activeElement; if (a && a.closest('#fix')) a.blur(); };   // danach darf neu gezeichnet werden
+// Items, deren Wirkung an einem Level haengt: key = Feld im Serverstand, path = Anfrage zum Speichern
+const LEVELS = [
+  {id: 'SherrifStar_Character', key: 'char_level', path: '/level', std: 100, item: 'Sheriffstern', name: 'Charakterlevel',
+    help: 'Fahr im Spiel über den Stern: „Reduziert die Nachladedauer um X %“. Level = X ÷ 0,5 (181,5 % = 363). Wirkt auf Nachladen; die 6 Nachladekugeln zählen immer.'},
+  {id: 'Alarm', key: 'threat_level', path: '/threat', std: 50, item: 'Warnlampe', name: 'Gefahrenlevel',
+    help: 'Je Gefahrenlevel +1 % Schaden und +0,5 % Angriffstempo für deine Waffen. Steigt es im Spiel, hier oder in den Einstellungen (Lager und Schrott) nachtragen.'}];
 // Nur ganze Zahlen im erlaubten Bereich; sonst Hinweis am Feld statt still einen anderen Wert zu speichern
 function wholeOf(inp) {
   const n = inp.valueAsNumber, lo = Number(inp.min), hi = Number(inp.max), ok = Number.isInteger(n) && n >= lo && n <= hi;
@@ -1615,20 +1623,21 @@ function drawFix() {
   };
   const rows = J ? J.items.filter(it => it.unsure || it.unknown || it.disabled || (rawOf(it.c.map(cn)) || {}).corrected_from) : [];
   const nu = rows.filter(it => it.unsure || it.unknown).length;
-  // Sheriffstern: Wirkung haengt am Charakterlevel (nicht im Bild ablesbar) -> einmal bestaetigen lassen, hier
-  const star = src.find(x => x.id === 'SherrifStar_Character');
-  const askLvl = !!star && S.char_level == null;            // dauerhaft im Server gemerkt
+  // Wirkung haengt an einem Level, das nicht im Bild steht -> einmal bestaetigen lassen, hier (Server merkt es sich)
+  const all = src.concat((S.board && S.board.stash) || []);
+  const asks = LEVELS.map(q => ({...q, it: all.find(x => x.id === q.id)})).filter(q => q.it && S[q.key] == null);
+  const askLvl = asks.length > 0;
   $('fixC').hidden = !rows.length && !askLvl;
   $('fixHint').hidden = !nu && !askLvl;
-  const hint = [nu ? `${nu} ${nu === 1 ? 'Item' : 'Items'} unsicher erkannt` : '', askLvl ? 'Sheriffstern: Charakterlevel eintragen' : ''].filter(Boolean).join(' · ');
+  const hint = [nu ? `${nu} ${nu === 1 ? 'Item' : 'Items'} unsicher erkannt` : '', ...asks.map(q => `${q.item}: ${q.name} eintragen`)].filter(Boolean).join(' · ');
   setH('fixHint', hint ? `<p>⚠ ${hint}.</p><button type="button" class="btn small" data-open="fixC">Prüfen</button>` : '');
-  $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : !rows.length && askLvl ? 'Alle Items erkannt. Für den Sheriffstern fehlt nur noch dein Charakterlevel.' : rows.length ? 'Links der echte Ausschnitt aus dem Spiel. Stimmt es, „Bestätigen“; sonst richtiges Item und Seltenheit wählen. Fahr über eine Zeile: Das Item leuchtet im Rucksack.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
+  $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : !rows.length && askLvl ? `Alle Items erkannt. Es fehlt nur noch: ${asks.map(q => q.name).join(', ')}.` : rows.length ? 'Links der echte Ausschnitt aus dem Spiel. Stimmt es, „Bestätigen“; sonst richtiges Item und Seltenheit wählen. Fahr über eine Zeile: Das Item leuchtet im Rucksack.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
   const opts = sel => CAT.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.n)}</option>`).join('');
-  const lvl = S.char_level ?? 100;
-  const lvlRow = askLvl ? `<li data-lvl="1"><img class="shot" src="/crop/${(star.cells || []).join('-')}.png?v=${S.rev}" alt="Ausschnitt aus dem Spiel: Sheriffstern" loading="lazy">` +
-    `<div class="fixb"><span><b>Sheriffstern – Charakterlevel</b><small>Fahr im Spiel über den Stern: „Reduziert die Nachladedauer um X %“. Level = X ÷ 0,5 (181,5 % = 363). Wirkt auf Nachladen; die 6 Nachladekugeln zählen immer.</small></span>` +
-    `<div class="fixsel"><input type="number" min="0" max="1000" id="lvlIn" value="${lvl}" aria-label="Charakterlevel"><span class="mute">Level</span>` +
-    `<button type="button" class="btn small" data-act="lvl">Bestätigen</button></div></div></li>` : '';
+  const lvlRow = asks.map(q => `<li data-ask="${q.key}">` + (q.it.cells ? `<img class="shot" src="/crop/${q.it.cells.join('-')}.png?v=${S.rev}" alt="Ausschnitt aus dem Spiel: ${q.item}" loading="lazy">`
+    : `<img class="shot" src="/icons/${encodeURIComponent(q.it.id)}.png" alt="${q.item}">`) +
+    `<div class="fixb"><span><b>${q.item} – ${q.name}</b><small>${q.help}</small></span>` +
+    `<div class="fixsel lvlsel"><input type="number" min="0" max="1000" value="${q.std}" aria-label="${q.name}">` +
+    `<button type="button" class="btn small" data-act="lvl">Bestätigen</button></div></div></li>`).join('');
   $('fix').innerHTML = lvlRow + rows.map(v => {
     // Vorgaben aus dem ECHTEN Stand, nicht aus der Plan-Ansicht (die zeigt Seltenheiten nach geplanten Aufwertungen;
     // „Bestaetigen“ wuerde sonst die geplante Seltenheit als vorhandene speichern)
@@ -1679,7 +1688,7 @@ function setPlus() {
     (W.suggest_plus ? `<p class="snote" style="color:var(--gold)">Im Spiel hat ein Aufwerten über Lila schon geklappt (${esc(rn(W.ok_max))}). Haken setzen?</p>` : '') + '</div>';
 }
 function setSliders() {
-  return '<div class="sec"><h3>Spielstil im Detail</h3>' + Object.entries(S.tunable || {}).filter(([k]) => k !== 'sheriff_reload').map(([k, [lo, hi]]) =>
+  return '<div class="sec"><h3>Spielstil im Detail</h3>' + Object.entries(S.tunable || {}).filter(([k]) => k !== 'sheriff_reload' && k !== 'threat').map(([k, [lo, hi]]) =>
     `<label class="row"><span>${esc((SET_TXT[k] || [k])[0])}</span><output id="o_${k}">${num(S.weights[k], 2)}</output>` +
     `<input type="range" min="${lo}" max="${hi}" step="${hi > 5 ? 0.5 : hi <= .2 ? 0.01 : 0.05}" value="${S.weights[k]}" data-w="${k}"><small>${esc((SET_TXT[k] || ['', ''])[1])}</small></label>`).join('') +
     '<p class="snote">Jede Änderung startet die Rechnung neu.</p></div>';
@@ -1698,6 +1707,7 @@ function setLager() {
     row('Lagerplätze', `<input type="number" id="cap" min="0" max="50" value="${S.lager_cap ?? 5}">`, 'Liest der Scan aus dem Spiel. Nur ändern, wenn der Wert nicht stimmt.') +
     row('Schrott', `<input type="number" id="scrap" min="0" value="${S.scrap ?? ''}" placeholder="?">`, 'Liest der Scan aus dem Spiel. Eintragen, wenn er fehlt oder falsch ist; leer = wieder aus dem Spiel lesen.') +
     row('Charakterlevel', `<input type="number" id="clevel" min="0" max="1000" value="${S.char_level ?? 100}">`, 'Für den Sheriffstern: Nachladedauer −0,5 % je Level (Tooltip zeigt z. B. 181,5 % = Level 363). Die 6 Nachladekugeln zählt der Rechner immer mit.') +
+    row('Gefahrenlevel', `<input type="number" id="threat" min="0" max="1000" value="${S.threat_level ?? 50}">`, 'Für die Warnlampe: je Level +1 % Schaden und +0,5 % Angriffstempo für deine Waffen. Nachtragen, wenn es im Spiel gestiegen ist.') +
     row('Spieltag', `<input type="number" id="day" min="1" placeholder="z. B. 12">`, `Reparieren wird alle 8 Tage teurer. Jetzt: ×${(S.repair_mult || {}).n || 1} (${esc((S.repair_mult || {}).src || 'Standard')}). F9 misst den Faktor bei der ersten Reparatur selbst nach.`) + '</div>';
 }
 function setBuild() {
@@ -2137,6 +2147,7 @@ function onSetChange(e) {
   if (t.id === 'cap') return post('/lager', {cap: Math.max(0, Math.min(50, parseInt(t.value, 10) || 0))});
   if (t.id === 'scrap') { const n = parseInt(t.value, 10); return post('/scrap', {n: Number.isFinite(n) && n >= 0 ? n : null}); }
   if (t.id === 'day') { const d = parseInt(t.value, 10); if (Number.isFinite(d) && d >= 1) post('/day', {day: d}); return; }
+  if (t.id === 'threat') { const L = wholeOf(t); if (L != null) post('/threat', {level: L}); return; }
   if (t.id === 'clevel') { const L = wholeOf(t); if (L != null) post('/level', {level: L}); return; }
   if (t.dataset.st) {                                         // Meine Items: ein Zustand je Item
     const id = t.dataset.st; t.blur();
@@ -2175,13 +2186,13 @@ document.addEventListener('focusin', e => {
 document.addEventListener('error', e => { const img = e.target; if (img.tagName === 'IMG' && img.dataset.id && !badIcon.has(img.dataset.id)) { badIcon.add(img.dataset.id); draw(); drawSettings(); } }, true);
 $('fix').addEventListener('click', e => {
   const lb = e.target.closest('button[data-act=lvl]');
-  if (lb) {                                                   // Sheriffstern-Level: speichern und neu rechnen
-    const L = wholeOf($('lvlIn'));
-    if (L != null) { lb.blur(); post('/level', {level: L}, lb); }
+  if (lb) {                                                   // Charakter-/Gefahrenlevel: speichern und neu rechnen
+    const row = lb.closest('li'), q = LEVELS.find(x => x.key === row.dataset.ask), L = wholeOf(row.querySelector('input'));
+    if (q && L != null) { freeFix(); post(q.path, {level: L}, lb); }
     return;
   }
   const b = e.target.closest('button[data-act=fix]'); if (!b || !S || !S.board) return;
-  b.blur();
+  freeFix();
   const li = b.closest('li');
   const id = li.querySelector('[data-f=id]').value, r = li.querySelector('[data-f=r]').value;
   // Ueber die FELDER zuordnen, nie ueber die Nummer: die Ansicht zaehlt nach den geplanten Aufwertungen, die Liste
