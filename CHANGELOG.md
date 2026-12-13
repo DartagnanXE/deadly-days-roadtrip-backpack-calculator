@@ -2,6 +2,14 @@
 
 Musketier Software (musketier.net) · inoffizielles Werkzeug für Deadly Days: Roadtrip
 
+## 1.2.7 – 13.12.2026
+- Neuer Knopf „Problem melden“ oben in der Leiste: Kommentar schreiben, fertig. Der Rechner erstellt eine einzelne
+  HTML-Datei mit dem Spielbild samt eingezeichneter Erkennung, der Ansicht des Programms, den letzten Aufnahmen und
+  F9-Läufen, dem Protokoll und einer Einschätzung, wo es hängt. Dein Windows-Name wird entfernt, verschickt wird nichts.
+- Die Knöpfe oben überlappen bei schmalen Fenstern nicht mehr mit „Vorher → Nachher“.
+- Zwei Klicks kurz nacheinander: Die Rechnung bleibt nicht mehr bei „Rechne …“ stehen, ein alter Rucksack kommt nach
+  „Neu beginnen“ oder einem neuen Scan nicht zurück, und „Nur planen“ bleibt nach dem Neustart wie zuletzt gewählt.
+
 ## 1.2.6 – 13.12.2026
 - Rettungsmodus: Passen Felder oder Items nicht, probiert der Rechner selbst andere Lagen des Rasters durch, vergleicht
   sie mit den Symbolen und nimmt die beste. Wird nichts besser, bleibt F9 gesperrt; geraten wird nie.

@@ -42,9 +42,9 @@ def score(g: dict | None, items: list | None) -> float:
     return s
 
 
-def covers(old: dict | None, new: dict) -> bool:
+def covers(old: dict | None, new: dict, unknown=()) -> bool:
     """Sieht das neue Raster ueberall dort etwas, wo bisher etwas lag? Sonst „loeste“ es ein unbekanntes Item, indem es
-    das Item uebersieht, und F9 waere zu Unrecht frei."""
+    das Item uebersieht, und F9 waere zu Unrecht frei. unknown: Felder unbekannter Items, davon darf keins fehlen."""
     if old is None or not old.get('occupied'):
         return True
     def spots(g):
@@ -55,7 +55,8 @@ def covers(old: dict | None, new: dict) -> bool:
         return False
     a, b = spots(old), spots(new)
     gap = np.abs(a[:, None] - b[None]).max(axis=-1).min(axis=1)         # Abstand zur naechsten belegten Zellmitte
-    return float((gap <= 0.75 * new['grid']['pitch']).mean()) >= KEEP
+    seen = gap <= 0.75 * new['grid']['pitch']
+    return float(seen.mean()) >= KEEP and all(ok for ok, n in zip(seen, old['occupied']) if n in unknown)
 
 
 def _phases(profile: np.ndarray, pitch: float) -> list[tuple[float, float]]:
@@ -115,6 +116,7 @@ def improve(a: np.ndarray, left: int, g: dict | None, items: list | None, read) 
         key = ('bild', hash((a[::45, ::45] // 16).astype(np.uint8).tobytes()))
     if time.monotonic() - _failed.get(key, -1e9) < RETRY_S:
         return g, items
+    unknown = {str(c) for i in items or [] if i.get('id') == 'Unknown' for c in i['cells']}
     t0, best, tried, at = time.monotonic(), (score(g, items), g, items), 0, None
     base = best[0]
     places, area = corners(a, left, g)
@@ -124,7 +126,7 @@ def improve(a: np.ndarray, left: int, g: dict | None, items: list | None, read) 
         tried += 1
         comp, states = DG._bag_cells(a, *corner, left, area, area)
         cand = DG.grid_result(*corner, comp, states) if comp is not None and len(comp) >= DG.MIN_CELLS else None
-        if cand is None or not covers(g, cand):
+        if cand is None or not covers(g, cand, unknown):
             continue
         its = read(cand)
         val = score(cand, its)

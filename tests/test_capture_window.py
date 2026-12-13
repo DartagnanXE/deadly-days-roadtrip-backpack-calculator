@@ -48,10 +48,23 @@ class CaptureRouteTest(unittest.TestCase):
 
     def test_fallback_to_screen_when_window_image_empty(self):
         scr = np.full((200, 300, 3), 9, np.uint8)
-        img, why, gs = self._run(None, (scr, '1 Fenster geschwaerzt'))
+        autocap.bericht.SHOTS._shots.clear()
+        with mock.patch.dict(autocap._STATE):
+            img, why, gs = self._run(None, (scr, '1 Fenster geschwaerzt'))
+            self.assertTrue(autocap.screen_used())
+        self.assertEqual(autocap.bericht.SHOTS.all(), [])   # Bildschirmbilder nie in den teilbaren Bericht
         gs.assert_called_once()
         self.assertEqual(why, '1 Fenster geschwaerzt')
         self.assertEqual(img.getpixel((1, 1)), (9, 9, 9))
+
+    def test_window_that_opens_during_the_capture_is_blackened(self):
+        cap = mock.Mock()
+        cap.grab_region.return_value = np.full((200, 300, 3), 9, np.uint8)
+        with mock.patch.object(autocap, 'occluders', side_effect=[[], [(0, 0, 20, 10)]]), \
+                mock.patch.dict('sys.modules', {'rechner.capture': cap}), mock.patch('rechner.capture', cap, create=True):
+            arr, why = autocap._grab_screen(1, (0, 0, 300, 200))
+        self.assertEqual((arr[5, 5].tolist(), arr[50, 50].tolist()), ([0, 0, 0], [9, 9, 9]))
+        self.assertIn('1 Fenster', why)
 
     def test_fallback_too_covered_gives_no_image(self):
         img, why, _ = self._run(None, (None, 'Spiel zu 80% verdeckt'))

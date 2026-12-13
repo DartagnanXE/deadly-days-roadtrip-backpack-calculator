@@ -1,4 +1,4 @@
-﻿RUCKSACK-RECHNER 1.2.6 für Deadly Days: Roadtrip
+﻿RUCKSACK-RECHNER 1.2.7 für Deadly Days: Roadtrip
 ================================================
 Inoffizielles Hilfsprogramm von Musketier Software (musketier.net).
 Kein Produkt des Spiel-Entwicklers.
@@ -95,9 +95,10 @@ Statt des Fensters geht der Browser auf
     „Microsoft Edge WebView2 Runtime“ von Microsoft installieren.
 
 Fehler melden
-    Den Ordner „logs“ zippen und mit einer kurzen Beschreibung und einem Screenshot an die Person
-    schicken, von der du den Rechner hast. Das Protokoll enthält den Programmpfad, oft mit deinem
-    Windows-Benutzernamen; schau es vorher kurz an. Bilder aus „analyse“ nur nach Ansehen beilegen.
+    Oben auf „Problem melden“ drücken, kurz beschreiben, was passiert ist, und „Bericht erstellen“.
+    Der Rechner legt eine einzelne Datei in den Ordner „analyse\berichte“: Bilder vom Spielfenster,
+    die Ansicht des Rechners, die letzten F9-Läufe und das Protokoll. Dein Windows-Name wird entfernt.
+    Es wird nichts verschickt; gib die Datei selbst an die Person weiter, von der du den Rechner hast.
 
 
 NEUE VERSION

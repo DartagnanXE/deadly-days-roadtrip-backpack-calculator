@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from . import anpassung
+from . import anpassung, bericht
 
 LOG = logging.getLogger('rechner.autocap')
 GAME_EXE = 'ddsurvivors-win64-shipping.exe'
@@ -173,38 +173,59 @@ def blackout(img: np.ndarray, rect, covers) -> float:
 
 def capture() -> tuple[Image.Image | None, str]:
     """Bild nur des Spielfensters (Fensterbild, Rueckfall: Bildschirm mit geschwaerzten Fremdfenstern)."""
+    return _capture()[:2]
+
+
+def capture_for_report() -> tuple[Image.Image | None, str, Image.Image | None, bool]:
+    """(Bild, Hinweis, unveraendertes Bild derselben Aufnahme, direkt vom Spielfenster?). Nur direkte Bilder duerfen in
+    den teilbaren Bericht: Beim Rueckfall ueber den Bildschirm koennten Einblendungen fremder Programme dabei sein."""
+    img, why, arr, direct = _capture()
+    return img, why, None if arr is None else Image.fromarray(arr), direct
+
+
+def screen_used() -> bool:
+    """Kam seit dem Start eine Aufnahme ueber den Bildschirm statt direkt vom Spielfenster?"""
+    return _STATE['screen']
+
+
+def _capture() -> tuple[Image.Image | None, str, np.ndarray | None, bool]:
     if not _ON_WINDOWS:
-        return None, 'kein Windows'
+        return None, 'kein Windows', None, False
     _STATE['raw'] = None                                 # scheitert die Aufnahme, gilt kein aelteres Bild als aktuell
     hwnd = find_game()
     if hwnd is None:
-        return None, 'Spiel nicht gefunden'
+        return None, 'Spiel nicht gefunden', None, False
     if _u32.IsIconic(hwnd):
-        return None, 'Spiel minimiert'
+        return None, 'Spiel minimiert', None, False
     rect = _client_rect(hwnd)
     if rect[2] - rect[0] < 200 or rect[3] - rect[1] < 200:
-        return None, 'Spielfenster zu klein'
+        return None, 'Spielfenster zu klein', None, False
     arr = grab_window(hwnd, rect[2] - rect[0], rect[3] - rect[1])
-    why = 'ok'
+    why, direct = 'ok', arr is not None
     if arr is None:                                    # Rueckfall: Bildschirmausschnitt, Fremdfenster schwaerzen
         arr, why = _grab_screen(hwnd, rect)
         if arr is None:
-            return None, why
+            return None, why, None, False
+        _STATE['screen'] = True
     w, h = rect[2] - rect[0], rect[3] - rect[1]
     box, colors, stop = ADAPT.measure_run(arr, crop_16_9(w, h))    # Groesse, Lage und Farben an der Landmarke messen
     t = Transform(w, h, rect[0], rect[1], _STATE['mode'], box)
     _STATE.update(size=(t.w, t.h), bars=bars(arr, crop_16_9(t.w, t.h)), raw=arr)
+    img = t.to_ref(Image.fromarray(colors.apply(arr)))
+    if direct:
+        bericht.SHOTS.note(img, stop or why)             # die letzten Aufnahmen fuer „Problem melden“ (nur im Speicher)
     if stop:                                             # nur im F9-Lauf: mit diesem Bild nicht weitermachen
         LOG.warning('F9: %s', stop)
-        return None, stop
-    return t.to_ref(Image.fromarray(colors.apply(arr))), why
+        return None, stop, arr, direct
+    return img, why, arr, direct
 
 
 def _grab_screen(hwnd, rect) -> tuple[np.ndarray | None, str]:
     """Bildschirmausschnitt des Spielfensters mit geschwaerzten Fremdfenstern; (None, Grund) bei zu viel Deckung."""
-    covers = occluders(hwnd, rect)
+    before = occluders(hwnd, rect)
     from . import capture as cap                       # mss erst hier laden (nur Windows)
     arr = np.array(cap.grab_region(rect))
+    covers = list(dict.fromkeys(before + occluders(hwnd, rect)))      # auch, was waehrend der Aufnahme aufgeht
     covered = blackout(arr, rect, covers)
     if covered > MAX_COVERED:
         return None, f'Spiel zu {covered:.0%} verdeckt'
@@ -357,7 +378,7 @@ def bars(arr: np.ndarray, crop: tuple[int, int, int, int]) -> bool | None:
 
 
 ADAPT = anpassung.Anpassung()
-_STATE = {'mode': 'aus', 'size': None, 'bars': None, 'raw': None}   # Modus und letzte Aufnahme (fuer die Anzeige)
+_STATE = {'mode': 'aus', 'size': None, 'bars': None, 'raw': None, 'screen': False}   # Modus und letzte Aufnahme (fuer die Anzeige)
 
 
 def set_scale_mode(mode: str):

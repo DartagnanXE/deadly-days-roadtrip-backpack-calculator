@@ -406,6 +406,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .doubtban span{flex:1 1 320px}
 .linkbtn{background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer}
 .news{max-width:min(860px,94vw);max-height:86vh;border:1px solid #ffffff33;border-radius:16px;background:#141433;color:inherit;padding:16px 20px}
+.news textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;color:inherit;background:#0003;border:1px solid #ffffff44;border-radius:10px;padding:10px;resize:vertical}
+.repact{display:flex;gap:10px;margin-top:12px}.news .ok-t{color:var(--green,#7ef0b0)}
 .news::backdrop{background:#0009}
 .news h3{margin:14px 0 6px;font-size:15px}
 .news pre{white-space:pre-wrap;font-size:12.5px;line-height:1.45;background:#0003;border-radius:10px;padding:10px;max-height:34vh;overflow:auto}
@@ -477,7 +479,7 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
   body{display:flex;flex-direction:column;font-size:14px}
   .bar{position:static;display:grid;grid-template-columns:auto minmax(0,1fr) auto;
     grid-template-areas:"acts acts cmp" "brand stat cmp" "ban ban ban" "run run run";gap:6px 16px;padding:8px 12px}
-  .bar .acts{grid-area:acts;align-self:center;flex-wrap:nowrap;gap:6px}
+  .bar .acts{grid-area:acts;align-self:center;flex-wrap:wrap;min-width:0;gap:6px}
   .bar .seg button,.btn{white-space:nowrap}
   .bar .brand{grid-area:brand;align-self:center;font-size:12.5px;gap:8px;white-space:nowrap}
   .bar .brand img{width:22px;height:22px}
@@ -579,6 +581,7 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
       <button type="button" data-v="beide">Beide</button>
     </div>
     <button type="button" class="btn" id="openSet" aria-expanded="false" aria-controls="drawer">Einstellungen</button>
+    <button type="button" class="btn" id="repBtn" title="Etwas klappt nicht? Erstellt eine Datei mit Bildern, Protokoll und deinem Kommentar">Problem melden</button>
   </div>
   <div class="cmp" id="cmp" hidden></div>
   <div class="doubtban" id="doubtBan" role="alert" hidden></div>
@@ -669,6 +672,14 @@ details.xpert>summary small{flex:1 1 100%;padding-left:20px;color:var(--mute);fo
 
 <dialog class="news" id="runDlg" aria-labelledby="runH"><h2 id="runH">Letzter F9-Lauf</h2><section class="cmp res" id="bres"></section><form method="dialog"><button class="btn small">Schließen</button></form></dialog>
 <dialog class="news" id="newsDlg" aria-labelledby="newsH"><h2 id="newsH">Was ist neu · letzte F9-Läufe</h2><div id="newsBody"></div><form method="dialog"><button class="btn small">Schließen</button></form></dialog>
+<dialog class="news" id="repDlg" aria-labelledby="repH"><h2 id="repH">Problem melden</h2>
+<p><label for="repTxt">Was ist passiert, und was hättest du erwartet?</label></p>
+<textarea id="repTxt" rows="5" maxlength="5000" placeholder="Zum Beispiel: F9 hat die Pistole verkauft, sie hätte noch gepasst."></textarea>
+<p class="mute">Lass das Inventar im Spiel offen. Der Rechner legt eine einzelne Datei an: Bilder vom Spielfenster, diese Ansicht,
+die letzten F9-Läufe und das Protokoll. Dein Windows-Name wird entfernt. <b>Es wird nichts verschickt</b>, die Datei bleibt auf
+deinem PC, bis du sie selbst weitergibst.</p>
+<p id="repOut" role="status"></p>
+<div class="repact"><button type="button" class="btn pri" id="repGo">Bericht erstellen</button><form method="dialog"><button class="btn">Schließen</button></form></div></dialog>
 <dialog class="news" id="updDlg" aria-labelledby="updH"><h2 id="updH">Update</h2>
 <p id="updInfo"></p><p class="mute">Der Rechner verbindet sich nur, wenn du hier auf „Prüfen“ drückst. Jedes Update ist
 vom Herausgeber signiert; es tauscht nur die Programmdateien, deine Einstellungen und Daten bleiben.</p>
@@ -2083,6 +2094,43 @@ function updConfirm() {           // neuer Stand laeuft sichtbar: Bewaehrung bes
     .then(r => r.ok ? r.json() : null).then(d => { if (!d || d.probation) updConfirmed = false; })
     .catch(() => { updConfirmed = false; }).finally(() => clearTimeout(t));
 }
+/* ---------- Problem melden ---------- */
+async function pageSnapshot() {       // diese Seite ohne Skripte, Bilder eingebettet (fuer den Bericht)
+  const doc = document.documentElement.cloneNode(true), uri = new Map();
+  doc.querySelectorAll('script,dialog').forEach(x => x.remove());
+  const live = [...document.querySelectorAll('input,select,textarea')].filter(x => !x.closest('dialog'));
+  [...doc.querySelectorAll('input,select,textarea')].forEach((x, i) => {            // Eingaben stehen nicht im HTML
+    const l = live[i]; if (!l) return;
+    if (x.tagName === 'SELECT') [...x.options].forEach((o, j) => o.toggleAttribute('selected', j === l.selectedIndex));
+    else if (l.type === 'checkbox') x.toggleAttribute('checked', l.checked); else if (l.type !== 'file') x.setAttribute('value', l.value);
+  });
+  for (const img of doc.querySelectorAll('img')) {
+    const src = img.getAttribute('src') || '';
+    if (!src.startsWith('/')) continue;
+    if (!uri.has(src)) uri.set(src, await fetch(src).then(r => r.ok ? r.blob() : null).then(b => b && new Promise((ok, bad) => {
+      const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = bad; f.readAsDataURL(b); })).catch(() => null));
+    if (uri.get(src)) img.setAttribute('src', uri.get(src)); else img.removeAttribute('src');
+    img.removeAttribute('loading');
+  }
+  return '<!DOCTYPE html>' + doc.outerHTML;
+}
+$('repBtn').addEventListener('click', () => { $('repOut').textContent = ''; $('repDlg').showModal(); $('repTxt').focus(); });
+$('repGo').addEventListener('click', async e => {
+  const b = e.currentTarget, out = $('repOut');
+  b.disabled = true; b.classList.add('busy'); out.className = ''; out.textContent = 'Sammle Bilder und Protokoll …';
+  try {
+    const page = await pageSnapshot().catch(() => null);
+    const r = await fetch('/report', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({comment: $('repTxt').value, page, size: [innerWidth, innerHeight]})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Unbekannter Fehler');
+    out.className = 'ok-t';
+    out.innerHTML = `Fertig ✓ <b>${esc(d.file)}</b> (${num(d.mb, 1)} MB) liegt im Programmordner unter <b>${esc(d.folder)}</b>. Schick genau diese eine Datei weiter. ` +
+      '<a href="/report" target="_blank" rel="noopener">Bericht ansehen</a>';
+    $('repTxt').value = '';
+  } catch (err) { out.className = 'err-t'; out.textContent = 'Bericht nicht erstellt: ' + err.message; }
+  finally { b.disabled = false; b.classList.remove('busy'); }
+});
 $('newsBtn').addEventListener('click', () => {
   fetch('/news').then(r => r.json()).then(n => {
     const runs = n.runs && n.runs.length ? n.runs.map(t => `<pre>${esc(t)}</pre>`).join('') : '<p class="mute">Noch kein F9-Lauf gespeichert.</p>';

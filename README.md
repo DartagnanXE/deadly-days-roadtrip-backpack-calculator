@@ -301,6 +301,11 @@ are not distributed here. The tool reads them locally from your copy.
 **Does it work after a game update?** Yes. It detects the update and re-reads the data on the next start. If the
 game changes how items work, the model may need an update.
 
+**Something doesn't work. How do I report it?** Press **“Problem melden”** (report a problem) at the top, describe what
+happened and create the report. You get one HTML file with pictures of the game window, the tool's view, the last F9 runs
+and the log. Your Windows user name is removed. Nothing is sent; you decide whom you give the file to, for example as an
+attachment to a [GitHub issue](https://github.com/DartagnanXE/deadly-days-roadtrip-backpack-calculator/issues).
+
 **Windows says the program is unknown.** The exe is not code-signed. The full source is here; you can build it
 yourself.
 
@@ -422,6 +427,8 @@ dich vorher ab, wenn du mit anderen spielst.
   rechts vorher → nachher.
 
 **Spieldaten aus deiner Installation**
+- **Problem melden:** ein Knopf erstellt eine einzelne HTML-Datei mit Bildern, Ansicht, letzten Läufen, Protokoll und
+  deinem Kommentar. Sie bleibt auf deinem PC, bis du sie selbst weitergibst.
 - Findet das Spiel selbst (laufendes Spiel, Steam, alle Steam-Bibliotheken), liest die Daten **nur lesend** und
   liest nach Spiel-Updates automatisch neu.
 

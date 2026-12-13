@@ -84,6 +84,10 @@ class NoBlindFixTest(unittest.TestCase):
         self.assertFalse(Q.covers(old, self.grid(701.0, [], ['C3', 'D3', 'E3'])))
         self.assertFalse(Q.covers(old, self.grid(701.0, ['C3'], ['D3', 'E3'])))
         self.assertTrue(Q.covers(None, self.grid(701.0, [])))
+        many = [f'{c}{r}' for c in 'ABCDE' for r in (1, 2, 3, 4)]            # 2 von 20 fehlen: nur ohne unbekanntes Item erlaubt
+        less = self.grid(701.0, [n for n in many if n not in ('E3', 'E4')])
+        self.assertTrue(Q.covers(self.grid(701.0, many), less))
+        self.assertFalse(Q.covers(self.grid(701.0, many), less, {'E3', 'E4'}))
 
     def test_grid_that_loses_the_unknown_item_is_refused(self):
         Q._failed.clear()

@@ -51,6 +51,8 @@ TARGETS_FILE = os.path.join(M.DATA_DIR, 'zielwaffen.json')    # Zielwaffen samme
 EXCLUDED_FILE = os.path.join(M.DATA_DIR, 'items_aus.json')    # abgewaehlte Items (nie einplanen, immer verkaufen)
 ECON_FILE = os.path.join(M.DATA_DIR, 'economy.json')          # Schrott-Preise aus den Spieldaten
 PREFS_FILE = os.path.join(M.DATA_DIR, 'einstellungen.json')     # dauerhafte Einstellungen (Skalier-Modus)
+REPORT_DIR = os.path.join(os.path.dirname(M.DATA_DIR), 'analyse', 'berichte')        # „Problem melden“
+REPORT_HINT = 'analyse\\berichte'
 RUNLOG_FILE = os.path.join(os.path.dirname(M.DATA_DIR), 'logs', 'letzte_laeufe.txt')   # letzte 3 F9-Laeufe
 VOID_FILE = os.path.join(M.DATA_DIR, 'leere.json')            # Pflicht im Rucksack: Item-ID -> ja/nein
 SCALE_DEFAULT = 'auto'   # andere Aufloesungen umrechnen; bei 1920x1080 bitgleich (Identitaet), live 12.12.2026: 2560x1440 ging nur so
@@ -86,6 +88,7 @@ ICON_RE = re.compile(r'^/icons/([A-Za-z0-9_]{1,80})\.png$')
 CROP_RE = re.compile(r'^/crop/((?:[A-Z][0-9]{1,2})(?:-[A-Z][0-9]{1,2}){0,11})\.png$')   # Felder des Rucksacks
 CROP_ZOOM = 2                   # Ausschnitt in der Pruefkarte: doppelte Groesse (Pixel-Optik bleibt scharf)
 MAX_BODY = 1_000_000
+REPORT_PAGE_MAX = 20_000_000                   # Ansicht des Programms im Problem-Bericht
 UPDATE_FILE_MAX = 40_000_000                   # „Patch aus Datei“ (base64 in JSON)
 QUICK_S, DEEP_S, PROCS = 15.0, 105.0, 8   # 15 s schnelle Runde + 105 s Vertiefung = 2 min
 LOG = logging.getLogger('rechner.server')
@@ -424,6 +427,10 @@ def lexicon():
 
 
 BOARD_DERIVED = ('only', 'excluded')    # setzt set_board aus den Einstellungen; vor dem Neu-Setzen entfernen
+
+
+class StaleBoard(ValueError):
+    """Der Rucksack hat sich geaendert, waehrend gerechnet wurde."""
 
 
 def _raw_board(board):
@@ -861,6 +868,17 @@ def _new_run_track(rid, now):
                 history=[], base=0, done_prev=0, checked=False, fails={}, end=None, outcome=None, wall=time.time())
 
 
+def _show_file(path):
+    """Ordner mit markierter Datei oeffnen (nur Windows; der Spieler hat gerade auf „Bericht erstellen“ gedrueckt)."""
+    if sys.platform != 'win32':
+        return
+    try:
+        import subprocess
+        subprocess.Popen(['explorer.exe', '/select,', path])
+    except OSError as e:
+        LOG.info('Ordner nicht zu oeffnen: %s', e)
+
+
 class App:
     """Zustand und Rechen-Steuerung; alle Zugriffe ueber self.lock."""
     assigned = ()
@@ -874,6 +892,7 @@ class App:
         self.last_sweep = None                         # Zeitpunkt des letzten vollstaendigen F8-Scans (F9 nutzt ihn)
         # Charakterlevel (Sheriffstern: Nachladedauer -0,5 % je Level); None = noch nie eingetragen -> Pruefkarte fragt
         self.level_lock = threading.Lock()
+        self.plan_only_lock = threading.Lock()
         self.char_level, self.threat_level = _saved_level('char_level'), _saved_level('threat_level')   # None = nie
         self.weights = {} if self.char_level is None else {'sheriff_reload': self.char_level * LEVEL_RELOAD}
         if self.threat_level is not None:
@@ -910,6 +929,7 @@ class App:
         self.scrap = None                 # Schrott-Bestand (vom Spieler eingetragen oder beim Scan abgelesen)
         self.scrap_manual = False         # True: der eingetragene Wert gilt, der Scan ueberschreibt ihn nicht
         self.sweep_status = ''
+        self._report_lock, self.last_report, self.started = threading.Lock(), None, time.monotonic()
         self.sweep_error = None           # letzter F8-Durchlauf: None = ok, sonst Abbruchgrund (F9 endet dann)
         self.build_info = dict(active=False)   # F9 live: laufender Schritt, Zellen, ganze Arbeitsliste (Oberflaeche)
         self.build_result = None          # F9: Vorher/Nachher des letzten Umbaus (bleibt bis zum naechsten Umbau)
@@ -974,15 +994,25 @@ class App:
         ref = M.resolve_ambiguous(loaded['insts'], loaded['place'], loaded['cellset'], wg, M.known_rot(up_board))
         with self.lock:
             if base is not None and self.board is not base:  # ein Scan kam dazwischen: nichts Neueres ueberschreiben
-                raise ValueError('Der Rucksack wurde inzwischen neu erfasst – bitte die Karte noch einmal ansehen')
+                raise StaleBoard('Der Rucksack wurde inzwischen neu erfasst – bitte die Karte noch einmal ansehen')
             if source == 'board':
                 self._remember_corrections(board)
             self.board, self.loaded, self.ref = board, loaded, ref
             self.board_up, self.merges = up_board, merges
             self.plan, self.views, self.error = None, None, None
             self.rev += 1
-            thread = self._new_job_locked()
-        thread.start()
+            # unter der Sperre starten: der naechste Auftrag wartet mit join() auf diesen, das geht nur nach dem Start
+            self._new_job_locked().start()
+
+    def _replan(self, board):
+        """Nach einer Einstellungsaenderung neu rechnen. Kam inzwischen ein Scan oder „Neu beginnen“ dazwischen, gilt
+        der neue Stand: nie einen alten Rucksack zurueckholen."""
+        while board is not None:
+            try:
+                return self.set_board(_raw_board(board), source='settings', base=board)
+            except StaleBoard:
+                with self.lock:
+                    board = self.board
 
     @staticmethod
     def _init_scale_mode() -> str:
@@ -1082,7 +1112,7 @@ class App:
             self.weights = merged
             board = self.board
         if board is not None:
-            self.set_board(board, source='settings')
+            self._replan(board)
         else:
             with self.lock:
                 self.rev += 1
@@ -1249,6 +1279,65 @@ class App:
         except RuntimeError:                             # Fenster bleibt; der Notausstieg-Timer beendet den Prozess
             LOG.warning('Schliess-Thread nicht startbar, Notausstieg folgt')
         return dict(restarting=True)
+
+    def make_report(self, comment, page=None, size=None) -> dict:
+        """POST /report („Problem melden“): alles zur Fehlersuche in EINE HTML-Datei (bericht.py), nur auf diesem PC.
+        Nimmt einmal das Spielfenster auf (ohne Maus). Rueckgabe dict(file, folder, mb, why)."""
+        from . import bericht as BR
+        if not isinstance(comment, str) or len(comment) > BR.COMMENT_MAX:
+            raise ValueError(f'Der Kommentar darf höchstens {BR.COMMENT_MAX} Zeichen haben')
+        if page is not None and (not isinstance(page, str) or len(page) > REPORT_PAGE_MAX):
+            page = None                                  # zu gross: Bericht ohne Programmansicht
+        ok = isinstance(size, list) and len(size) == 2 and all(isinstance(v, int) and 200 <= v <= 8000 for v in size)
+        if not self._report_lock.acquire(blocking=False):
+            raise ValueError('Ein Bericht wird gerade schon erstellt')
+        try:
+            d = dict(version=__version__, time=time.strftime('%d.%m.%Y %H:%M:%S'), comment=comment, page=page,
+                     page_size=size if ok else None, runs=RL.read_runs(RUNLOG_FILE), sweep_error=self.sweep_error)
+            tech = {'Version': __version__, **BR.system(), 'Läuft seit (min)': round((time.monotonic() - self.started) / 60)}
+            try:
+                autocap = importlib.import_module(__package__ + '.autocap')
+                img, why, raw, direct = autocap.capture_for_report()
+                d['capture_error'] = '' if img is not None else why
+                if direct:
+                    d.update(image=img, raw=raw)
+                elif img is not None or autocap.screen_used():
+                    d['no_pictures'] = True
+                if autocap.screen_used():                # die Seite zeigt Ausschnitte aus solchen Aufnahmen
+                    d['page'] = None
+                if img is not None:
+                    d['detect'] = importlib.import_module(__package__ + '.detect_items').detect(img)
+                self._store_diag(autocap, img, d.get('detect'), why)
+                win = autocap.window_info() or {}
+                tech.update({'Spielbild': win.get('client'), 'Fenstermodus': win.get('mode'), 'Monitor': win.get('monitor'),
+                             'Windows-Skalierung (%)': win.get('dpi_scale'), 'Ausschnitt': autocap.ADAPT.box,
+                             'Farbanpassung': autocap.ADAPT.model.name, 'Gamma': round(autocap.ADAPT.model.gamma, 3),
+                             'Lagerkopf gefunden': autocap.ADAPT.found})
+            except Exception as e:  # gerade wenn etwas kaputt ist, muss der Bericht trotzdem entstehen
+                LOG.exception('Bericht: Aufnahme oder Erkennung fehlgeschlagen')
+                d['crash'] = f'{type(e).__name__}: {e}'
+            d['shots'] = [(time.strftime('%H:%M:%S', time.localtime(t)), i, w) for t, i, w in BR.SHOTS.all()]
+            try:
+                d['state'] = {k: v for k, v in self.state().items() if k not in ('tunable', 'economy', 'update')}
+            except Exception as e:
+                LOG.exception('Bericht: Zustand nicht lesbar')
+                d['state'] = dict(error=f'Zustand nicht lesbar: {e}')
+            d['diag'] = getattr(self, 'diag', None)
+            d['log'] = BR.tail(os.path.join(os.path.dirname(RUNLOG_FILE), 'rechner.log'))   # zuletzt: mit allem von eben
+            tech.update({f'Einstellung {k}': json.dumps(v, ensure_ascii=False) for k, v in _load_prefs().items()})
+            d['tech'] = tech
+            why = [h for h, _ in BR.findings(d)]
+            try:
+                path = BR.save(REPORT_DIR, BR.render(d))
+            except OSError as e:
+                LOG.exception('Bericht nicht gespeichert')
+                raise ValueError(f'Datei nicht speicherbar unter {REPORT_HINT}: {e.strerror or e}') from e
+        finally:
+            self._report_lock.release()
+        self.last_report = path
+        LOG.info('Problem-Bericht erstellt: %s', os.path.basename(path))
+        _show_file(path)
+        return dict(file=os.path.basename(path), folder=REPORT_HINT, mb=round(os.path.getsize(path) / 1e6, 1), why=why)
 
     def diagnose_now(self):
         """Einmal nur das Spielfenster aufnehmen und pruefen (ohne Maus, ohne neuen Plan)."""
@@ -1965,7 +2054,7 @@ class App:
             # Ziel gewinnt gegen Abwahl: auch dann neu rechnen, wenn die Waffe abgewaehlt ist
             board = self.board if self.weapon_mode in ('nah', 'fern') or item_id in self.excluded else None
         if board is not None:
-            self.set_board(_raw_board(board), source='settings')
+            self._replan(board)
 
     def set_excluded(self, item_id, on):
         """Item abwaehlen (on=True: nie einplanen, immer verkaufen) oder wieder zulassen; gespeichert, neu rechnen."""
@@ -1980,7 +2069,7 @@ class App:
             self.rev += 1
             board = self.board
         if board is not None:
-            self.set_board(_raw_board(board), source='settings')
+            self._replan(board)
 
     def set_must(self, item_id, must):
         """POST /must: Item muss im Rucksack liegen (True) oder darf raus (False); gespeichert, neu rechnen."""
@@ -1997,7 +2086,7 @@ class App:
             self.rev += 1
             board = self.board
         if board is not None:
-            self.set_board(_raw_board(board), source='settings')
+            self._replan(board)
 
     def set_item_state(self, item_id, state):
         """POST /item_state („Meine Items“): genau ein Zustand je Item, der Server haelt die Listen ausschliesslich.
@@ -2026,7 +2115,7 @@ class App:
             self.rev += 1
             board = self.board if replan else None
         if board is not None:
-            self.set_board(_raw_board(board), source='settings')
+            self._replan(board)
 
     def finish_setup(self, data):
         """POST /setup (Erststart-Karte): Waffenart, F9-Modus und Werkbank-Upgrade auf einmal speichern."""
@@ -2097,7 +2186,7 @@ class App:
             self.rev += 1
             board = self.board if changed and _has_chest(self.board) else None
         if board is not None:
-            self.set_board(_raw_board(board), source='settings')
+            self._replan(board)
 
     def _take_scrap_locked(self, seen):
         """Schrott vom Bildschirm (Scan) uebernehmen, sofern der Spieler keinen eigenen Wert eingetragen hat; nicht
@@ -2121,7 +2210,7 @@ class App:
             board = self.board
             self.rev += 1
         if board is not None:
-            self.set_board(_raw_board(board), source='settings')
+            self._replan(board)
 
     def _with_coop(self, board):
         """Koop-Einstellung ins Board: 'aus' entfernt sie, 'an' setzt die Grenze in die Mitte (falls der Scan keine
@@ -2173,7 +2262,7 @@ class App:
             LOG.warning('Koop-Einstellung nicht gespeichert (%s)', e)
         LOG.info('Koop: %s, Synergien ueber die Grenze %s', mode, cross)
         if board is not None:
-            self.set_board(_raw_board(board), source='settings')
+            self._replan(board)
 
     def set_lager_cap(self, cap):
         if not isinstance(cap, int) or isinstance(cap, bool) or not 0 <= cap <= LAGER_CAP_MAX:
@@ -2339,10 +2428,11 @@ class App:
         """Modus „Nur planen“ an/aus (gespeichert): F9 und „Umbauen“ zeigen dann nur die Nachbau-Liste."""
         if not isinstance(on, bool):
             raise ValueError('Nur Anleitung: an oder aus (true/false)')
-        with self.lock:
-            self.plan_only = on
-            self.rev += 1
-        _update_prefs({'plan_only': on})
+        with self.plan_only_lock:                        # Anzeige und Datei gemeinsam: sonst startet F9 nach einem
+            with self.lock:                              # Neustart im anderen Modus als zuletzt angezeigt
+                self.plan_only = on
+                self.rev += 1
+            _update_prefs({'plan_only': on})
 
     def press_f9(self):
         """F9-Taste: Autopilot; im Modus „Nur planen“ nur die Nachbau-Liste (keine Maus, kein Scan)."""
@@ -2448,9 +2538,9 @@ class App:
                 if str(c) in spot:
                     was[str(c)] = str(it.get('corrected_from') or it.get('id'))
         fix = dict(cells=sorted(spot), id=item_id, r=rarity, was=was)
-        self.assigned = [f for f in self.assigned if not spot & set(f['cells'])] + [fix]
         items = self._merge_assigned(board.get('items') or [], [fix])
-        self.set_board({**_raw_board(board), 'items': items}, base=board)
+        self.set_board({**_raw_board(board), 'items': items}, base=board)      # abgelehnt: Zuweisung auch nicht merken
+        self.assigned = [f for f in self.assigned if not spot & set(f['cells'])] + [fix]
 
     @staticmethod
     def _merge_assigned(items, fixes):
@@ -2484,7 +2574,7 @@ class App:
 
     # ---------- Rechnung ----------
     def _new_job_locked(self):
-        """Alten Auftrag abbrechen, neuen anlegen (Aufrufer haelt self.lock, startet den Thread danach)."""
+        """Alten Auftrag abbrechen, neuen anlegen (Aufrufer haelt self.lock, startet den Thread sofort darunter)."""
         if self.stop is not None:
             self.stop.set()
         self.job_id += 1
@@ -2652,6 +2742,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, lexicon())
         if path == '/builds':
             return self._send(200, BL.listing())
+        if path == '/report':                            # letzten Bericht ansehen (die Datei enthaelt keine Skripte)
+            if not self.app.last_report:
+                return self._send(404, dict(error='Noch kein Bericht erstellt'))
+            return self._file(self.app.last_report, 'text/html; charset=utf-8')
         if path == '/news':                              # Was ist neu (CHANGELOG) + letzte 3 F9-Laeufe
             return self._send(200, dict(changelog=changelog_text(), runs=RL.read_runs(RUNLOG_FILE)))
         m = BUILD_RE.match(path)
@@ -2720,7 +2814,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = self.path.split('?', 1)[0]
         try:
-            body = self._json_body(UPDATE_FILE_MAX if path == '/update/file' else MAX_BODY)
+            body = self._json_body(UPDATE_FILE_MAX if path in ('/update/file', '/report') else MAX_BODY)
+            if path == '/report':
+                return self._send(200, self.app.make_report(body.get('comment') or '', body.get('page'), body.get('size')))
             if path.startswith('/update/'):
                 return self._send(200, self.app.update_action(path[len('/update/'):], body))
             if path == '/board':
