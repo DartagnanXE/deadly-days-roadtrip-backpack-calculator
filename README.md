@@ -174,7 +174,10 @@ The Backpack Calculator solves that puzzle for you:
 
 ### Co-op and scaling (experimental)
 - Co-op layout (14×12 frame split into two halves) as a switch, off by default, not yet tested in a real co-op game.
-- Scaling mode for resolutions other than 1920×1080, off by default, untested.
+- **Self-adapting recognition:** the tool finds the stash header by its pattern and measures size, position and colours
+  from it. Brightness, contrast, saturation and tint are corrected automatically. 1920×1080 and 2560×1440 are checked
+  with real captures; 1280×720 to 4K, 16:10 and 21:9 so far only with converted images. Below 1920×1080 and outside 16:9
+  only “Guide only” is available.
 
 ---
 
@@ -216,7 +219,7 @@ At the end **you** press “Confirm” in the game. Recommended for the first ru
 
 - Windows 10 or 11, 64-bit. No installation needed.
 - *Deadly Days: Roadtrip* installed (Steam).
-- Game at **1920×1080** (tested). Other resolutions: experimental scaling mode.
+- Game at **1920×1080** or **2560×1440** (checked with real captures). Other sizes adapt automatically, experimental.
 - Microsoft Edge **WebView2** runtime for the app window (included in Windows 11, usually in Windows 10). Without it
   the tool opens in your browser instead.
 
@@ -276,7 +279,7 @@ python werkzeuge\make_package.py   :: ZIP with exe, license, third-party notices
 
 ## Known limits
 
-- Only tested at 1920×1080. Values are a computed model, not measurements in the game.
+- Sizes other than 1920×1080 and 2560×1440 are experimental, HDR is untested. Values are a computed model, not measurements in the game.
 - Some rare items have no effect in the model yet (e.g. hand mirror, lucky clover, WiFi repeater).
 - Co-op detection and scaling mode are experimental.
 - Interface language: German.
@@ -438,7 +441,8 @@ Tastendruck. Gespeichert wird nur im eigenen Ordner.
 
 ## Voraussetzungen
 
-Windows 10/11 (64 Bit), Deadly Days: Roadtrip über Steam, Spiel in 1920×1080, Microsoft Edge WebView2.
+Windows 10/11 (64 Bit), Deadly Days: Roadtrip über Steam, Spiel in 1920×1080 oder 2560×1440 (an echten Bildern
+geprüft). Andere Größen, Helligkeit und Farben gleicht der Rechner selbst aus (experimentell). Microsoft Edge WebView2.
 
 ## Lizenz
 

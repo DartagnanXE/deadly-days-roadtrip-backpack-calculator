@@ -1,4 +1,4 @@
-﻿RUCKSACK-RECHNER 1.2.3 für Deadly Days: Roadtrip
+﻿RUCKSACK-RECHNER 1.2.4 für Deadly Days: Roadtrip
 ================================================
 Inoffizielles Hilfsprogramm von Musketier Software (musketier.net).
 Kein Produkt des Spiel-Entwicklers.
@@ -58,8 +58,9 @@ SYSTEMVORAUSSETZUNGEN
 ---------------------
 - Windows 10 oder 11, 64 Bit. Keine Installation nötig.
 - Deadly Days: Roadtrip ist auf dem PC installiert (Steam).
-- Spiel in 1920×1080 (so getestet). Für andere Auflösungen gibt es in den Einstellungen einen
-  Skalier-Modus; der ist ungetestet.
+- Spiel in 1920×1080 oder 2560×1440 (an echten Bildern geprüft). Andere Größen, Helligkeit und Farben
+  gleicht der Rechner selbst aus; das ist noch nicht überall erprobt. Findet er das Inventar nicht, liegt
+  das Bild des Spielfensters als problembild.png im Ordner „analyse“.
 - Das Fenster nutzt Microsoft Edge WebView2. Das ist bei Windows 11 dabei, bei Windows 10 meist auch.
 
 

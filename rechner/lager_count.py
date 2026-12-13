@@ -58,11 +58,8 @@ def _norm(g: np.ndarray) -> str:
     return f'{g.shape[1] > 0.45 * g.shape[0]:d}:' + '|'.join(out)   # schmal (z. B. "1") vs. breit
 
 
-def glyphs(a: np.ndarray) -> list[str] | None:
-    """Zeichen nach dem Wort LAGER als normierte Schluessel."""
-    text = _header_text(a)
-    if text is None or not text.any():
-        return None
+def _parts(text: np.ndarray) -> list[tuple[int, int]]:
+    """Zeichen als (Anfang, Ende) in Spalten."""
     on = text.any(axis=0)
     parts, start = [], None
     for x, v in enumerate(list(on) + [False]):
@@ -71,6 +68,31 @@ def glyphs(a: np.ndarray) -> list[str] | None:
         elif not v and start is not None:
             parts.append((start, x))
             start = None
+    return parts
+
+
+def counter_like(a: np.ndarray) -> bool:
+    """Aufbau „Wort, Leerzeichen, n/p“ ohne Kenntnis der Zeichen (kleine Spielbilder, andere Sprache): mindestens
+    vier Zeichen, deutliche Luecke, danach 3 bis 7 Zeichen. Im Laden steht nur das Wort (keine Luecke)."""
+    text = _header_text(a)
+    if text is None or not text.any():
+        return False
+    parts = _parts(text)
+    if len(parts) < 7:
+        return False
+    gaps = [s - e for (_, e), (s, _) in zip(parts, parts[1:])]
+    space = int(np.argmax(gaps))
+    rest = sorted(gaps[:space] + gaps[space + 1:])
+    return space >= 3 and 3 <= len(parts) - space - 1 <= 7 and gaps[space] >= 1.8 * max(1, rest[len(rest) // 2]) \
+        and gaps[space] > rest[-1]
+
+
+def glyphs(a: np.ndarray) -> list[str] | None:
+    """Zeichen nach dem Wort LAGER als normierte Schluessel."""
+    text = _header_text(a)
+    if text is None or not text.any():
+        return None
+    parts = _parts(text)
     if len(parts) < 3:
         return None
     gaps = [s - e for (_, e), (s, _) in zip(parts, parts[1:])]
@@ -164,7 +186,7 @@ def learn(a: np.ndarray, count: int, cap: int | None = None) -> int:
         table['_pending'] = pending
         tmp = DIGITS_FILE + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({k: v for k, v in table.items() if k not in SCALED}, f, indent=1, sort_keys=True)   # nur Gelerntes
+            json.dump({k: v for k, v in table.items() if SCALED.get(k) != v}, f, indent=1, sort_keys=True)   # nur Gelerntes
         os.replace(tmp, DIGITS_FILE)
     return new
 
@@ -174,4 +196,4 @@ def header_ok(a: np.ndarray, table: dict | None = None) -> bool:
     "LAGER", im Kampf gibt es kein Schild). Ziffern muessen dafuer nicht bekannt sein."""
     table = _load() if table is None else table
     keys = glyphs(a)
-    return bool(keys) and any(_char(k, table) == '/' for k in keys)
+    return bool(keys) and (any(_char(k, table) == '/' for k in keys) or counter_like(a))

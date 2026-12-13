@@ -49,8 +49,16 @@ def window_rows(win: dict | None, scale: dict) -> list[dict]:
         rows.append(_row('res', not warn, f'Auflösung {w}×{h}, umgerechnet ×{1 / factor:.2f} auf 1920×1080',
                          warn or ('Seitenverhältnis 16:9 – Umrechnung passt.' if scale.get('aspect') == '16:9' else '')))
         if w < REF[0]:
-            rows.append(_row('small', False, 'Spielbild kleiner als 1920×1080',
+            rows.append(_row('small', None if scale.get('found') else False, 'Spielbild kleiner als 1920×1080',
+                             'Items werden erkannt, Lagerzähler und Schrott oft nicht: Schrott selbst eintragen, F9 nur '
+                             'als Anleitung.' if scale.get('found') else
                              'Kleine Bilder verlieren Details: Spiel größer stellen (mindestens 1920×1080).'))
+    if scale.get('colors') == 'fehlt':
+        rows.append(_row('colors', False, 'Farben des Spiels weichen zu stark ab',
+                         'Farbfilter (Grafikkarte, ReShade) oder HDR ausschalten oder ein offenes Fenster im Spiel schließen.'))
+    elif scale.get('colors') not in (None, 'gleich'):
+        rows.append(_row('colors', True, 'Helligkeit/Farben des Spiels angeglichen',
+                         'Dein Spiel ist heller, dunkler oder farbiger eingestellt als das Testbild. Kein Handeln nötig.'))
     return rows
 
 

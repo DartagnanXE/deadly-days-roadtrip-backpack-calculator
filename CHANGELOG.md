@@ -2,6 +2,16 @@
 
 Musketier Software (musketier.net) · inoffizielles Werkzeug für Deadly Days: Roadtrip
 
+## 1.2.4 – 13.12.2026
+Der Rechner passt sich selbst an dein Spielbild an.
+- Er sucht den Lagerkopf an seinem Muster und misst daran Größe, Lage und Farben. Helligkeit, Kontrast, Sättigung und
+  Farbstich gleicht er selbst aus, du musst nichts einstellen.
+- Andere Größen: 2560×1440 ist an einer echten Aufnahme geprüft. 1280×720 bis 4K, 16:10 und 21:9 sind bisher nur mit
+  umgerechneten Bildern geprüft.
+- Unter 1920×1080 und bei anderen Seitenverhältnissen baut F9 noch nicht selbst um; „Nur Anleitung“ geht.
+- F9 misst zu Beginn einmal frisch und hält an, wenn ein Fenster im Spiel das Bild abdunkelt oder das Spielfenster im
+  Lauf seine Größe ändert. So klickt es nie auf ein verdecktes Inventar.
+
 ## 1.2.3 – 13.12.2026
 - Inventar wird auch erkannt, wenn das Spiel heller oder dunkler eingestellt ist. Vorher hieß es „Lagerkopf nicht
   lesbar“ und „Items nicht erkannt“. Der Rechner gleicht die Helligkeit jetzt selbst an.

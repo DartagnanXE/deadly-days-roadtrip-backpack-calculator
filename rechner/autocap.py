@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from . import farbe
+from . import anpassung
 
 LOG = logging.getLogger('rechner.autocap')
 GAME_EXE = 'ddsurvivors-win64-shipping.exe'
@@ -43,7 +43,6 @@ REF_W, REF_H = 1920, 1080          # Referenz: alle Erkennungs-Schwellen und Pix
 SCALE_MODES = ('aus', 'auto')      # Skalier-Modus: aus = Bild wie aufgenommen, auto = auf die Referenz umrechnen
 ASPECT_TOL = 0.01                  # relative Abweichung vom 16:9, die noch als 16:9 gilt (1366x768: 0,05 %)
 BAR_MAX = 12.0                     # mittlerer Grauwert, bis zu dem der Rand neben dem 16:9-Ausschnitt als Balken gilt
-RESAMPLE = Image.Resampling.LANCZOS  # Filter fuer die Umrechnung (gemessen: tests/out/forschung/r5_skalierung.md)
 
 _ON_WINDOWS = sys.platform == 'win32'
 if _ON_WINDOWS:
@@ -176,6 +175,7 @@ def capture() -> tuple[Image.Image | None, str]:
     """Bild nur des Spielfensters (Fensterbild, Rueckfall: Bildschirm mit geschwaerzten Fremdfenstern)."""
     if not _ON_WINDOWS:
         return None, 'kein Windows'
+    _STATE['raw'] = None                                 # scheitert die Aufnahme, gilt kein aelteres Bild als aktuell
     hwnd = find_game()
     if hwnd is None:
         return None, 'Spiel nicht gefunden'
@@ -190,13 +190,14 @@ def capture() -> tuple[Image.Image | None, str]:
         arr, why = _grab_screen(hwnd, rect)
         if arr is None:
             return None, why
-    t = Transform(rect[2] - rect[0], rect[3] - rect[1], rect[0], rect[1], _STATE['mode'])
+    w, h = rect[2] - rect[0], rect[3] - rect[1]
+    box, colors = ADAPT.measure(arr, crop_16_9(w, h))    # Groesse, Lage und Farben an der Landmarke messen
+    t = Transform(w, h, rect[0], rect[1], _STATE['mode'], box)
     _STATE.update(size=(t.w, t.h), bars=bars(arr, crop_16_9(t.w, t.h)), raw=arr)
-    before = COLORS.gamma
-    arr = COLORS.apply(arr, crop_16_9(t.w, t.h))         # dunkler/heller eingestelltes Spiel -> Referenzfarben
-    if COLORS.gamma != before:
-        LOG.info('Helligkeit des Spiels: Gamma-Ausgleich %.3f (1 = wie getestet), Spielbild %dx%d', COLORS.gamma, t.w, t.h)
-    return t.to_ref(Image.fromarray(arr)), why
+    if ADAPT.reason:                                     # nur im F9-Lauf: mit diesem Bild nicht weitermachen
+        LOG.warning('F9: %s', ADAPT.reason)
+        return None, ADAPT.reason
+    return t.to_ref(Image.fromarray(colors.apply(arr))), why
 
 
 def _grab_screen(hwnd, rect) -> tuple[np.ndarray | None, str]:
@@ -302,15 +303,16 @@ class Transform:
     ox: int = 0
     oy: int = 0
     mode: str = 'aus'
+    box: tuple | None = None       # gemessener Ausschnitt (anpassung.py); None = mittiges 16:9
 
     @property
     def crop(self) -> tuple[int, int, int, int]:
-        return crop_16_9(self.w, self.h) if self.mode == 'auto' else (0, 0, self.w, self.h)
+        return (self.box or crop_16_9(self.w, self.h)) if self.mode == 'auto' else (0, 0, self.w, self.h)
 
     @property
     def active(self) -> bool:
-        """Wird das Bild umgerechnet? Nicht bei 'aus' und nicht bei genau 1920x1080."""
-        return self.mode == 'auto' and (self.w, self.h) != (REF_W, REF_H)
+        """Wird das Bild umgerechnet? Nicht bei 'aus' und nicht bei genau 1920x1080 mit ueblicher Anordnung."""
+        return self.mode == 'auto' and ((self.w, self.h) != (REF_W, REF_H) or self.crop != (0, 0, REF_W, REF_H))
 
     @property
     def scale(self) -> tuple[float, float]:
@@ -335,10 +337,11 @@ class Transform:
         if img.size != (self.w, self.h):
             raise ValueError(f'Bild {img.size} passt nicht zur Fenstergroesse {(self.w, self.h)}')
         cx, cy, cw, ch = self.crop
-        part = img if (cw, ch) == (self.w, self.h) else img.crop((cx, cy, cx + cw, cy + ch))
+        part = img if (cx, cy, cw, ch) == (0, 0, self.w, self.h) else img.crop((cx, cy, cx + cw, cy + ch))
         # Verkleinern flaechentreu: LANCZOS ueberschwingt an den harten Kanten der Pixelgrafik. Gemessen 13.12.2026 an
         # einer echten 2560x1440-Aufnahme: BOX 8/8 Lager-Items und Schrott gelesen, LANCZOS 2/8 und kein Schrott
-        return part.resize((REF_W, REF_H), Image.Resampling.BOX if cw > REF_W else RESAMPLE)
+        # Vergroessern ohne Mischfarben (NEAREST): so zeichnet auch das Spiel seine Pixelgrafik
+        return part.resize((REF_W, REF_H), Image.Resampling.BOX if cw > REF_W else Image.Resampling.NEAREST)
 
 
 def bars(arr: np.ndarray, crop: tuple[int, int, int, int]) -> bool | None:
@@ -353,7 +356,7 @@ def bars(arr: np.ndarray, crop: tuple[int, int, int, int]) -> bool | None:
     return bool(edge.size) and float(edge.mean()) <= BAR_MAX
 
 
-COLORS = farbe.Ausgleich()
+ADAPT = anpassung.Anpassung()
 _STATE = {'mode': 'aus', 'size': None, 'bars': None, 'raw': None}   # Modus und letzte Aufnahme (fuer die Anzeige)
 
 
@@ -376,13 +379,18 @@ def scale_info(size: tuple[int, int] | None = None, mode: str | None = None, has
     if not size:
         return out
     w, h = size
-    t = Transform(w, h, mode=mode)
+    adapt = ADAPT if ADAPT.size == (w, h) and ADAPT.found else None
+    t = Transform(w, h, mode=mode, box=adapt.box if adapt else None)
+    out.update(found=adapt is not None, colors=(ADAPT.model.name if ADAPT.color_ok else 'fehlt') if adapt else None)
     asp = aspect_name(w, h)
     out.update(width=w, height=h, aspect=asp, factor=round(t.scale[0], 4), crop=list(t.crop))
     if (w, h) == (REF_W, REF_H):
         return out
     if mode == 'aus':
         out['hint'] = f'Auflösung {w}×{h} – Skalier-Modus einschalten (getestet ist nur 1920×1080).'
+    elif crop_16_9(w, h)[2:] != (w, h) and adapt:
+        out.update(tested=False, hint=f'Seitenverhältnis {asp}: Lagerkopf gefunden, Größe und Lage gemessen. Noch '
+                   'nicht mit einem echten Spielbild geprüft – F9 erst mit „Nur Anleitung“.')
     elif crop_16_9(w, h)[2:] != (w, h):
         found = {True: 'schwarze Balken erkannt', False: 'keine Balken erkannt'}.get(has_bars, 'Balken unbekannt')
         out.update(tested=False, warning=f'Seitenverhältnis {asp} ist ungetestet: der Rechner nimmt den mittleren '
@@ -401,7 +409,8 @@ def transform(hwnd=None) -> Transform:
     if hwnd is None:
         raise OSError('Spiel nicht gefunden')
     x0, y0, x1, y1 = _client_rect(hwnd)
-    return Transform(x1 - x0, y1 - y0, x0, y0, _STATE['mode'])
+    w, h = x1 - x0, y1 - y0
+    return Transform(w, h, x0, y0, _STATE['mode'], ADAPT.current_box((w, h)))
 
 
 def to_screen(x: float, y: float) -> tuple[int, int]:

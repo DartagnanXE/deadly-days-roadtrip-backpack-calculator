@@ -39,6 +39,7 @@ from . import stash_merge as SM
 from . import runlog as RL
 from . import updater as UPD
 from . import upgrade as UP
+from .anpassung import untested_screen
 from .hotkey import start_hotkey
 
 HOST, PORT = '127.0.0.1', 8765
@@ -1049,7 +1050,7 @@ class App:
         path = os.path.join(os.path.dirname(SAVE_DIR), 'problembild.png')
         os.makedirs(os.path.dirname(path), exist_ok=True)
         Image.fromarray(raw).save(path)
-        LOG.warning('Aufnahme gespeichert: %s (Spielbild %s, Gamma-Ausgleich %.3f)', path, size, autocap.COLORS.gamma)
+        LOG.warning('Aufnahme gespeichert: %s (Spielbild %s, Farben %s)', path, size, autocap.ADAPT.model.name)
 
     def _store_diag(self, autocap, img, res, why):
         """Diagnose zur letzten Aufnahme merken (state['diag']); Fehler hier stoeren den Scan nie."""
@@ -1252,6 +1253,10 @@ class App:
             autocap = importlib.import_module(__package__ + '.autocap')
         except ImportError as e:
             return self._set_status(f'Umbau nicht verfuegbar: {e}')
+        why = untested_screen(self.game_state().get('size'))
+        if why:
+            self._set_sweep(why)
+            return self._set_status(why)
         if not self._build_lock.acquire(blocking=False):
             return self.status                           # laeuft schon
         # F9 besitzt die Maus fuer den ganzen Lauf; F8 (sweep_scan) wird solange abgewiesen, die eigenen
@@ -1264,7 +1269,10 @@ class App:
         tr = self._build_begin()
         runlog = RL.RunLog(RUNLOG_FILE, 'Automatisch')   # run_build ist immer der Autopilot (auch /build/auto)
         logging.getLogger('rechner').addHandler(runlog)
+        adapt = getattr(autocap, 'ADAPT', None)          # einmal frisch messen, dann fuer den ganzen Lauf fest
         try:
+            if adapt is not None:
+                adapt.begin_run()
             return self._build_loop(build, autocap, tr)
         except Exception as e:  # Windows-API/Erkennung: sichtbar machen
             LOG.exception('F9 fehlgeschlagen')
@@ -1272,6 +1280,8 @@ class App:
             self._set_sweep(f'F9 Fehler: {e}')
             return self._set_status(f'Umbau fehlgeschlagen: {e}')
         finally:
+            if adapt is not None:
+                adapt.end_run()
             try:
                 self._build_end(tr)
             except Exception as e:  # Ergebnis ist nur Anzeige: Lauf trotzdem sauber beenden
