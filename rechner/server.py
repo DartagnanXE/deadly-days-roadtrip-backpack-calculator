@@ -171,6 +171,16 @@ def _save_prefs(prefs: dict):
     os.replace(tmp, PREFS_FILE)
 
 
+_PREFS_LOCK = threading.Lock()
+
+
+def _update_prefs(changes: dict):
+    """Einzelne Einstellungen aendern: Lesen und Schreiben in einer Sperre, sonst schreibt z. B. die
+    Reparaturmessung von F9 einen aelteren Stand ueber ein gerade eingetragenes Level."""
+    with _PREFS_LOCK:
+        _save_prefs({**_load_prefs(), **changes})
+
+
 def _save_ids(fp, ids):
     tmp = fp + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
@@ -913,7 +923,7 @@ class App:
         if mode not in ('aus', 'auto'):
             raise ValueError("Skalier-Modus muss 'aus' oder 'auto' sein")
         importlib.import_module(__package__ + '.autocap').set_scale_mode(mode)
-        _save_prefs({**_load_prefs(), 'scale_mode': mode})
+        _update_prefs({'scale_mode': mode})
         with self.lock:
             self.scale_mode = mode
             self.rev += 1
@@ -987,9 +997,9 @@ class App:
         """Gewichte uebernehmen (ValueError bei ungueltigen Werten) und neu rechnen, falls ein Feld da ist."""
         if not isinstance(overrides, dict):
             raise ValueError('Einstellungen muessen ein Objekt sein')
-        merged = {**self.weights, **overrides}
-        M.make_weights(merged)
-        with self.lock:
+        with self.lock:                                  # lesen und schreiben zusammen: sonst gewinnt ein alter Stand
+            merged = {**self.weights, **overrides}
+            M.make_weights(merged)                       # wirft bei ungueltigen Werten, bevor etwas gilt
             self.weights = merged
             board = self.board
         if board is not None:
@@ -1609,7 +1619,7 @@ class App:
             self.holds = dict(repair=float(repair), sell=float(sell))
             self.rev += 1
         try:
-            _save_prefs({**_load_prefs(), 'holds': dict(repair=float(repair), sell=float(sell))})   # dauerhaft (A6)
+            _update_prefs({'holds': dict(repair=float(repair), sell=float(sell))})   # dauerhaft (A6)
         except OSError as e:                             # gilt trotzdem fuer diese Sitzung
             LOG.warning('Haltezeiten nicht gespeichert: %s', e)
 
@@ -1935,7 +1945,7 @@ class App:
         with self.lock:
             self.repair_mult, self.repair_mult_src = n, src
             self.rev += 1
-        _save_prefs({**_load_prefs(), 'repair_mult': {'n': n, 'src': src}})
+        _update_prefs({'repair_mult': {'n': n, 'src': src}})
         LOG.info('Reparatur-Faktor x%d (%s)', n, src)
 
     def set_threat(self, level):
@@ -1943,7 +1953,7 @@ class App:
         if not _is_level(level):
             raise ValueError(f'Gefahrenlevel muss eine ganze Zahl von 0 bis {LEVEL_MAX} sein')
         with self.level_lock:
-            _save_prefs({**_load_prefs(), 'threat_level': level})
+            _update_prefs({'threat_level': level})
             self.threat_level = level
             self.set_settings({'threat': level})
 
@@ -1952,7 +1962,7 @@ class App:
         if not _is_level(level):
             raise ValueError(f'Charakterlevel muss eine ganze Zahl von 0 bis {LEVEL_MAX} sein')
         with self.level_lock:                            # Level und Faktor immer gemeinsam (zwei Klicks kurz nacheinander)
-            _save_prefs({**_load_prefs(), 'char_level': level})
+            _update_prefs({'char_level': level})
             self.char_level = level
             self.set_settings({'sheriff_reload': level * LEVEL_RELOAD})
 
@@ -1993,7 +2003,7 @@ class App:
             raise ValueError('Modus muss alle, nah oder fern sein')
         with self.lock:
             self.weapon_mode = mode
-            _save_prefs({**_load_prefs(), 'weapon_mode': mode})
+            _update_prefs({'weapon_mode': mode})
             board = self.board
             self.rev += 1
         if board is not None:
@@ -2044,7 +2054,7 @@ class App:
             self.rev += 1
         self._coop_detect(mode != 'aus')
         try:
-            _save_prefs({**_load_prefs(), 'coop_mode': mode, 'coop_cross': cross})
+            _update_prefs({'coop_mode': mode, 'coop_cross': cross})
         except OSError as e:  # gilt trotzdem bis zum Neustart
             LOG.warning('Koop-Einstellung nicht gespeichert (%s)', e)
         LOG.info('Koop: %s, Synergien ueber die Grenze %s', mode, cross)
@@ -2218,7 +2228,7 @@ class App:
         with self.lock:
             self.plan_only = on
             self.rev += 1
-        _save_prefs({**_load_prefs(), 'plan_only': on})
+        _update_prefs({'plan_only': on})
 
     def press_f9(self):
         """F9-Taste: Autopilot; im Modus „Nur planen“ nur die Nachbau-Liste (keine Maus, kein Scan)."""

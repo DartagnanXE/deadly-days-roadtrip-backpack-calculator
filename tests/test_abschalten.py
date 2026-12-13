@@ -234,6 +234,10 @@ class AlarmTest(unittest.TestCase):
         self.assertAlmostEqual(b['dmg'], 2.0, places=5)       # 200 x 1 %
         self.assertAlmostEqual(b['aps'], 1.0, places=5)       # 200 x 0,5 %
 
+    def test_lamp_with_wrong_shape_counts_nothing(self):
+        bad = {'id': 'Alarm', 'r': 'Special', 'cells': ['I8', 'J8', 'I9']}        # Form passt nicht: „zaehlt 0“
+        self.assertEqual(self.run_at([self.GUN, bad], 200)[0], self.run_at([self.GUN], 200)[0])
+
     def test_search_takes_lamp_out_of_stash(self):
         from rechner import optimizer as O
         board = {'grid': {'cols': 10, 'rows': 10}, 'cells_usable': [f'{c}{r}' for c in 'CDEFGH' for r in range(3, 8)],

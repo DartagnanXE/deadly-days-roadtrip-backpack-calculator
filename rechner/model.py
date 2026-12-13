@@ -738,7 +738,7 @@ def _hands_and_weapons(on, B, side, WG):
             if i.id == 'Scope':
                 rate = B[i.k]['gem'] * WG['xp_pickups_per_s'] + B[i.k]['chain']
                 crit_all += val('FD_Scope_CritChance', i.r) * min(1.0, rate / (1 / 1.5)) * min(1.0, 1.0 / 1.5 * 1.5)
-        lamp_dmg, lamp_aps = alarm_bonus([i for i in grp if i.id == ALARM], WG)
+        lamp_dmg, lamp_aps = alarm_bonus([i for i in grp if i.id == ALARM and i.known], WG)
         for i in grp:
             if is_weapon(i.id):
                 B[i.k]['crit'] += crit_all

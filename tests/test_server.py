@@ -837,6 +837,30 @@ class CharLevelTest(unittest.TestCase):
         self.assertAlmostEqual(a.state()['weights']['sheriff_reload'], 0.5)
         for bad in (b'[]', b'null', b'5'):
             self.assertEqual(post('/level', bad), 400)
+        a.set_board({'grid': {'cols': 10, 'rows': 10}, 'items': [
+            {'id': 'LMG', 'r': 'Rare', 'cells': ['C3', 'D3', 'E3', 'F3'], 'rot': 0},
+            {'id': 'Alarm', 'r': 'Special', 'cells': ['G5', 'H5', 'G6', 'H6']}]})
+
+        def score():
+            wg = M.make_weights(a._eval_overrides())
+            st = M.load_board(a.board)
+            return M.evaluate(st['insts'], st['place'], st['cellset'], weights=wg)
+        before = score()                                                          # Standard 50
+        self.assertEqual(post('/threat', b'{"level": 200}'), 200)
+        self.assertGreater(score(), before)
+        self.assertEqual(post('/settings', b'{"threat": 5}'), 400)
+        self.assertEqual(a.state()['weights']['threat'], 200)
+
+    def test_parallel_saves_keep_every_setting(self):
+        a = self.app()
+        jobs = [threading.Thread(target=f) for f in (
+            lambda: [a.set_threat(n) for n in range(150, 201)], lambda: [a.set_repair_mult(n) for n in range(1, 51)],
+            lambda: [a.set_settings({'w_speed': n / 50}) for n in range(51)])]
+        [j.start() for j in jobs]
+        [j.join() for j in jobs]
+        p = S._load_prefs()
+        self.assertEqual((p['threat_level'], p['repair_mult']['n']), (200, 50))
+        self.assertEqual((a.weights['threat'], a.weights['w_speed']), (200, 1.0))
 
 
 class ThreatLevelTest(unittest.TestCase):

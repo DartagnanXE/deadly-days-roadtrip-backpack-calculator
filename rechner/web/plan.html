@@ -1624,8 +1624,12 @@ function drawFix() {
   const rows = J ? J.items.filter(it => it.unsure || it.unknown || it.disabled || (rawOf(it.c.map(cn)) || {}).corrected_from) : [];
   const nu = rows.filter(it => it.unsure || it.unknown).length;
   // Wirkung haengt an einem Level, das nicht im Bild steht -> einmal bestaetigen lassen, hier (Server merkt es sich)
-  const all = src.concat((S.board && S.board.stash) || []);
-  const asks = LEVELS.map(q => ({...q, it: all.find(x => x.id === q.id)})).filter(q => q.it && S[q.key] == null);
+  const stash = (S.board && S.board.stash) || [];             // Ausschnitt nur fuer Rucksack-Items, sonst das Symbol
+  const asks = LEVELS.map(q => {
+    const bag = src.find(x => x.id === q.id);
+    return {...q, it: bag || stash.find(x => x.id === q.id), cells: ((bag && bag.cells) || []).map(String).filter(c => /^[A-Z]-?\d+$/.test(c))};
+  }).filter(q => q.it && S[q.key] == null);
+  const drafts = Object.fromEntries([...document.querySelectorAll('#fix li[data-ask] input')].map(i => [i.closest('li').dataset.ask, i.value]));
   const askLvl = asks.length > 0;
   $('fixC').hidden = !rows.length && !askLvl;
   $('fixHint').hidden = !nu && !askLvl;
@@ -1633,10 +1637,10 @@ function drawFix() {
   setH('fixHint', hint ? `<p>⚠ ${hint}.</p><button type="button" class="btn small" data-open="fixC">Prüfen</button>` : '');
   $('fixNote').textContent = !J ? 'Nach dem ersten Scan stehen hier unsicher erkannte Items.' : !rows.length && askLvl ? `Alle Items erkannt. Es fehlt nur noch: ${asks.map(q => q.name).join(', ')}.` : rows.length ? 'Links der echte Ausschnitt aus dem Spiel. Stimmt es, „Bestätigen“; sonst richtiges Item und Seltenheit wählen. Fahr über eine Zeile: Das Item leuchtet im Rucksack.' : 'Alle Items sicher erkannt – nichts zu korrigieren.';
   const opts = sel => CAT.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.n)}</option>`).join('');
-  const lvlRow = asks.map(q => `<li data-ask="${q.key}">` + (q.it.cells ? `<img class="shot" src="/crop/${q.it.cells.join('-')}.png?v=${S.rev}" alt="Ausschnitt aus dem Spiel: ${q.item}" loading="lazy">`
-    : `<img class="shot" src="/icons/${encodeURIComponent(q.it.id)}.png" alt="${q.item}">`) +
+  const lvlRow = asks.map(q => `<li data-ask="${q.key}">` + (q.cells.length ? `<img class="shot" src="/crop/${q.cells.join('-')}.png?v=${S.rev}" alt="Ausschnitt aus dem Spiel: ${q.item}" loading="lazy">`
+    : `<img class="shot" src="/icons/${encodeURIComponent(q.id)}.png" alt="${q.item}">`) +
     `<div class="fixb"><span><b>${q.item} – ${q.name}</b><small>${q.help}</small></span>` +
-    `<div class="fixsel lvlsel"><input type="number" min="0" max="1000" value="${q.std}" aria-label="${q.name}">` +
+    `<div class="fixsel lvlsel"><input type="number" min="0" max="1000" value="${esc(drafts[q.key] ?? q.std)}" aria-label="${q.name}">` +
     `<button type="button" class="btn small" data-act="lvl">Bestätigen</button></div></div></li>`).join('');
   $('fix').innerHTML = lvlRow + rows.map(v => {
     // Vorgaben aus dem ECHTEN Stand, nicht aus der Plan-Ansicht (die zeigt Seltenheiten nach geplanten Aufwertungen;

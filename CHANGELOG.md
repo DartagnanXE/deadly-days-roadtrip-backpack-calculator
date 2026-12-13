@@ -2,6 +2,11 @@
 
 Musketier Software (musketier.net) · inoffizielles Werkzeug für Deadly Days: Roadtrip
 
+## 1.2.2 – 13.12.2026
+- Eingetragene Level gehen nicht mehr verloren, wenn F9 im selben Moment die Reparaturkosten speichert.
+- Sind Charakter- und Gefahrenlevel gleichzeitig offen, behält die Karte deine zweite Eingabe, wenn du die erste bestätigst.
+- Eine Warnlampe, deren Form nicht sicher erkannt ist, gibt keinen Bonus, bis du sie bestätigt hast.
+
 ## 1.2.1 – 13.12.2026
 - Warnlampe wird gewertet: je Gefahrenlevel +1 % Schaden und +0,5 % Angriffstempo für alle deine Waffen. Vorher zählte
   sie 0 und blieb im Lager liegen. Liegt sie im Rucksack oder Lager, fragt „Erkennung prüfen“ einmal nach deinem

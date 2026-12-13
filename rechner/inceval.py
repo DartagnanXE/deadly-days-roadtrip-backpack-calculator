@@ -123,7 +123,7 @@ class IncEval:
         self.L_spring = ks(lambda i: i.id == 'Spring')
         self.L_util = ks(lambda i: M.is_utility(i.id))
         self.L_heal = ks(lambda i: i.id in M.HEAL_IDS)
-        self.L_alarm = ks(lambda i: i.id == M.ALARM)
+        self.L_alarm = ks(lambda i: i.id == M.ALARM and i.known)
         self.L_syringe = ks(lambda i: i.id == 'Syringe')
         self.L_chest = ks(lambda i: i.id == M.CHEST)
         self.L_gear = ks(lambda i: i.id == M.GEAR)
