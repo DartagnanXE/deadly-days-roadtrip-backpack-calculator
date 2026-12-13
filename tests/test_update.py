@@ -723,3 +723,38 @@ def test_incomplete_old_staging_not_restored(tmp_path):
     os.makedirs(os.path.join(P['upd'], 'bereit.alt.rest', 'files'))
     A._cleanup(P, {})
     assert not os.path.exists(P['ready'])
+
+
+class _Opener:
+    """Antworten der Reihe nach: Ausnahme oder Inhalt."""
+
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), 0
+
+    def open(self, req, timeout=None):
+        self.calls += 1
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return io.BytesIO(a)
+
+
+def test_download_retries_dropped_connection_only(monkeypatch):
+    import urllib.error
+    monkeypatch.setattr(U.time, 'sleep', lambda s: None)
+    reset = ConnectionResetError(10054, 'abgebrochen')
+
+    def use(*answers):
+        o = _Opener(*answers)
+        monkeypatch.setattr(U.urllib.request, 'build_opener', lambda *a: o)
+        return o
+    o = use(reset, b'ok')
+    assert U._fetch(U.API_LATEST, 10) == b'ok' and o.calls == 2
+    o = use(reset, reset, reset)
+    with pytest.raises(U.UpdateCheckError):
+        U._fetch(U.API_LATEST, 10)
+    assert o.calls == 3
+    o = use(urllib.error.HTTPError(U.API_LATEST, 404, 'fehlt', {}, None))
+    with pytest.raises(U.UpdateCheckError):
+        U._fetch(U.API_LATEST, 10)
+    assert o.calls == 1

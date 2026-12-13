@@ -15,6 +15,8 @@ import shutil
 import ssl
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -29,6 +31,7 @@ ASSETS = ('manifest.json', 'manifest.sig', 'patch.zip')
 ZIP_METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)   # BZIP2/LZMA: Entpack-Speicher nicht vorab begrenzt
 LIMITS = {'manifest.json': 512 * 1024, 'manifest.sig': 64, 'patch.zip': 24 * 1024 * 1024, 'api': 512 * 1024}
 TIMEOUT = 20
+RETRY_S = (1.0, 3.0)         # Verbindung abgebrochen (live 13.12.2026, kurz nach dem Hochladen): zwei weitere Versuche
 
 
 class _Guard(urllib.request.HTTPRedirectHandler):
@@ -54,13 +57,18 @@ def _fetch(url: str, limit: int) -> bytes:
     opener = urllib.request.build_opener(_Guard(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     req = urllib.request.Request(url, headers={'User-Agent': 'RucksackRechner-Updater',
                                                'Accept': 'application/octet-stream, application/vnd.github+json'})
-    try:
-        with opener.open(req, timeout=TIMEOUT) as r:
-            data = r.read(limit + 1)
-    except UpdateCheckError:
-        raise
-    except Exception as e:  # Netz, TLS, HTTP: verstaendlich melden
-        raise UpdateCheckError(f'Keine Verbindung zu GitHub ({type(e).__name__}: {e})') from e
+    for pause in (*RETRY_S, None):
+        try:
+            with opener.open(req, timeout=TIMEOUT) as r:
+                data = r.read(limit + 1)
+            break
+        except UpdateCheckError:
+            raise
+        except Exception as e:  # Netz, TLS, HTTP: verstaendlich melden
+            if pause is None or isinstance(e, urllib.error.HTTPError):   # Antwort von GitHub (404, 403): nicht wiederholen
+                raise UpdateCheckError(f'Keine Verbindung zu GitHub ({type(e).__name__}: {e})') from e
+            LOG.info('GitHub: %s – neuer Versuch in %.0f s', e, pause)
+            time.sleep(pause)
     if len(data) > limit:
         raise UpdateCheckError('Antwort zu groß – abgebrochen')
     return data
