@@ -159,7 +159,8 @@ The Backpack Calculator solves that puzzle for you:
 - Per item: **Sell / Automatic / Keep / ★ Collect.** “Never sell” protects items permanently.
 - **Target weapons:** collect all copies of chosen weapons (default: SMG, machine pistol, LMG), merge them as soon as
   two match, and give them stash space before everything else.
-- **Deselect items:** greyed-out items are never planned and always sold (defaults: pistol, revolver, Desert Eagle).
+- **Deselect items:** greyed-out items are never planned and always sold. Pistol, revolver and Desert Eagle are dropped
+  automatically once your other weapons fill both hands.
 - **Saved builds:** store, view and share a build as a stand-alone HTML file.
 - **First start:** three short questions, then a simple front page; everything else is under “Expert”.
 - **Game-like layout without scrolling:** stash left, backpack in the middle (scales with the window), workbench with
@@ -414,8 +415,8 @@ dich vorher ab, wenn du mit anderen spielst.
 **Deine Items und Einstellungen**
 - **Item-Lexikon** mit allen Items (127 in den aktuellen Spieldaten), Bild, Form, Größe, Suche und Filter.
 - Je Item **Verkaufen / Automatisch / Behalten / ★ Sammeln**, Liste „Nie verkaufen“.
-- **Zielwaffen sammeln** (Standard: MP, Maschinenpistole, LMG), **Items abwählen** (Standard: Pistole, Revolver,
-  Desert Eagle).
+- **Zielwaffen sammeln** (Standard: MP, Maschinenpistole, LMG), **Items abwählen**. Pistole, Revolver
+  und Desert Eagle fallen von selbst weg, sobald andere Waffen beide Hände füllen.
 - **Builds speichern** und als eigenständige HTML-Datei teilen.
 - Oberfläche wie im Spiel, ohne Scrollen: links Lager, Mitte Rucksack, rechts Werkbank; oben links Steuerung, oben
   rechts vorher → nachher.

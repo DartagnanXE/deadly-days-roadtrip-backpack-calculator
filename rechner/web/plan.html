@@ -1779,7 +1779,7 @@ const lexOf = id => (LEX && LEX[id]) || null;
 const exFixed = c => { const e = lexOf(c.id); return e ? !e.excludable : !exAllowed(c); };
 const isPrio = id => !!(lexOf(id) || {}).prio;
 function itemState(id) {           // wirksamer Zustand; alte Kombinationen: Sammeln > Behalten > Verkaufen
-  return (S.targets || []).includes(id) ? 'collect' : (S.never_sell || []).includes(id) ? 'keep' : (S.excluded || []).includes(id) ? 'sell' : 'auto';
+  return (S.targets || []).includes(id) ? 'collect' : (S.never_sell || []).includes(id) ? 'keep' : (S.excluded || []).includes(id) && !(S.excluded_soft || []).includes(id) ? 'sell' : 'auto';   // Standard-Pistolen: der Rechner entscheidet
 }
 function stateOpts(c) {            // erlaubte Zustaende je Item, null = fest (kein Schalter)
   if (isPrio(c.id)) return null;

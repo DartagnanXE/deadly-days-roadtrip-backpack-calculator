@@ -154,7 +154,7 @@ def _box(scale, ox=0.0, oy=0.0):
 def locate(arr: np.ndarray, first: list) -> tuple | None:
     """Ausschnitt (x, y, Breite, Hoehe), der dem Referenzbild entspricht. first: zuerst zu pruefende Ausschnitte."""
     for box in first:
-        if box is not None and spread(arr, box) <= FOUND:
+        if box is not None and _inside(box, arr.shape[1], arr.shape[0]) and spread(arr, box) <= FOUND:
             return tuple(box)
     h, w = arr.shape[:2]
     starts = []
@@ -181,7 +181,7 @@ def locate(arr: np.ndarray, first: list) -> tuple | None:
     usual = [_whole(ox, oy, fw) for fw in (w, h * REF_W / REF_H) if abs(fw - bw) <= 12
              for ox in {0.0, (w - fw) / 2} for oy in {0.0, (h - fw * REF_H / REF_W) / 2} if abs(ox - x) <= 8 and abs(oy - y) <= 8]
     for box in usual:
-        if spread(arr, box, edges=True) <= best[0] + 0.01:
+        if _inside(box, w, h) and spread(arr, box, edges=True) <= best[0] + 0.01:
             return box
     return best[1]
 
@@ -344,7 +344,7 @@ class Anpassung:
 
     def begin_run(self):
         with self._mutex:
-            self.locked, self._frozen, self.reason, self._t = True, False, '', -1e9
+            self.locked, self._frozen, self.reason, self._t, self._obs = True, False, '', -1e9, None   # frisch messen
 
     def end_run(self):
         with self._mutex:
@@ -359,17 +359,23 @@ class Anpassung:
 
     def measure(self, arr: np.ndarray, default: tuple) -> tuple[tuple, Farbmodell]:
         """(Ausschnitt, Farbmodell) fuer diese Aufnahme. default: Ausschnitt ohne Messung (mittiges 16:9)."""
+        return self.measure_run(arr, default)[:2]
+
+    def measure_run(self, arr: np.ndarray, default: tuple) -> tuple[tuple, Farbmodell, str]:
+        """Wie measure, dazu der Sperrgrund GENAU DIESER Aufnahme (eine parallele Aufnahme, z. B. die Diagnose, darf
+        ihn nicht aufheben)."""
         size = (arr.shape[1], arr.shape[0])
         with self._mutex:
             if self._frozen:
                 self.reason = '' if size == self.size else RESIZED
-                return self.box or default, self.model
+                return self.box or default, self.model, self.reason
             self._update(arr, size, default)
             self.reason = ''
             if self.locked and self.found:
-                self.reason = VEILED if self.model.veiled else untested_screen(size, self.box)
+                dark = self.model.veiled or not self.color_ok     # auch: so dunkel, dass kein Modell passt
+                self.reason = VEILED if dark else untested_screen(size, self.box)
                 self._frozen = not self.reason
-            return self.box or default, self.model
+            return self.box or default, self.model, self.reason
 
     def _update(self, arr, size, default):
         if size != self.size:                                 # andere Aufloesung: nichts Altes weiterverwenden

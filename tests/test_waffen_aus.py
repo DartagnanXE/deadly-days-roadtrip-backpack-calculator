@@ -156,13 +156,32 @@ class AppTest(unittest.TestCase):
         self.assertFalse(os.path.exists(S.EXCLUDED_FILE))
         self.assertEqual(a.excluded, set(S.DEFAULT_EXCLUDED))
 
+    def test_default_pistols_only_dropped_when_hands_are_full(self):
+        """Live 13.12.2026: F9 verkaufte einem Anfaenger die seltene Pistole, obwohl noch eine Hand frei war."""
+        def board(*weapons):
+            return {'grid': {'cols': 8, 'rows': 4}, 'items': [{'id': 'Pistol', 'r': 'Rare', 'cells': ['A1', 'B1']}],
+                    'stash': [{'id': w, 'r': 'Common', 'list_y': 10 + 80 * n} for n, w in enumerate(weapons)]}
+        a = self.app()
+        for weapons, dropped in (((), False), (('UZI',), False), (('Revolver',), False), (('AK47',), True), (('UZI', 'UZI'), True)):
+            self.assertEqual('Pistol' in a._excluded_now(board(*weapons)), dropped, weapons)
+        self.assertIn('Pistol', a.state()['excluded_soft'])           # Oberflaeche: „Automatisch“
+        a.set_board(board('UZI'))
+        self.assertNotIn('Pistol', a.board['excluded'])
+        a.set_item_state('Pistol', 'sell')                            # selbst gewaehlt: gilt immer, auch nach Neustart
+        self.assertIn('Pistol', a.board['excluded'])
+        b = self.app()
+        self.assertIn('Pistol', b._excluded_now(board()))
+        self.assertNotIn('Pistol', b.state()['excluded_soft'])
+        b.set_item_state('Pistol', 'auto')
+        self.assertNotIn('Pistol', b._excluded_now(board('AK47')))
+
     def test_board_and_plan_respect_exclusion_target_wins(self):
         a = self.app()
         a.targets = frozenset({'Revolver'})
         a.set_excluded('Revolver', True)
         a.set_excluded('FireShoes', True)
         a.set_board({'grid': {'cols': 4, 'rows': 2}, 'items': [{'id': 'FireShoes', 'r': 'Rare', 'cells': ['A1', 'B1']}],
-                     'stash': [{'id': 'Revolver', 'r': 'Rare', 'list_y': 10}]})
+                     'stash': [{'id': 'Revolver', 'r': 'Rare', 'list_y': 10}, {'id': 'LMG', 'r': 'Rare', 'list_y': 90}]})
         expect = ['DesertEagle', 'FireShoes', 'Pistol']               # Standard + Schuh; Revolver ist Zielwaffe
         self.assertEqual(a.board['excluded'], expect)                 # Zielwaffe nie ausgeschlossen
         self.assertEqual(a.board_up['excluded'], expect)

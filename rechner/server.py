@@ -144,6 +144,21 @@ def _load_targets():
 DEFAULT_EXCLUDED = frozenset({"Pistol", "Revolver", "DesertEagle"})   # Pistolen standardmaessig aus
 
 
+HANDS = 2                                    # Haende ohne Roboterarm
+
+
+def other_weapons_fill_hands(board, banned) -> bool:
+    """Belegen die uebrigen einplanbaren Waffen (Rucksack und Lager) beide Haende? banned: Items, die nicht zaehlen."""
+    need = 0
+    for it in [*(board.get('items') or []), *(board.get('stash') or [])]:
+        iid = it.get('id') if isinstance(it, dict) else None
+        if iid not in M.ITEMS or iid in banned or not is_weapon(iid) or M.is_banned(iid, {'only': board.get('only')}):
+            continue
+        base = M.weapon_base(iid, str(it.get('r') or 'Common'))
+        need += int(round(base['hands'])) if base else 0
+    return need >= HANDS
+
+
 def _load_excluded():
     """Abgewaehlte Items; ohne Datei (erster Start) die Standardliste, eine gespeicherte leere Liste bleibt leer."""
     if not os.path.exists(EXCLUDED_FILE):
@@ -811,6 +826,7 @@ def _new_run_track(rid, now):
 
 class App:
     """Zustand und Rechen-Steuerung; alle Zugriffe ueber self.lock."""
+    sell_fixed = frozenset()         # Items, die der Spieler selbst auf „Verkaufen“ gestellt hat
 
     def __init__(self, quick_s=QUICK_S, deep_s=DEEP_S, procs=PROCS):
         self.quick_s, self.deep_s, self.procs = quick_s, deep_s, procs
@@ -843,6 +859,7 @@ class App:
         self.halt = threading.Event()      # Stopp-Knopf / F10: bricht F8 und F9 ab
         self.never_sell = _load_never()
         self.targets = _load_targets()    # Zielwaffen sammeln (dauerhaft)
+        self.sell_fixed = {i for i in _load_prefs().get('sell_fixed') or [] if isinstance(i, str)}   # selbst gewaehlt
         self.excluded = _load_excluded()  # abgewaehlte Items: nie einplanen, immer verkaufen (dauerhaft)
         self.keep_once = set()            # 'id@list_y' je Scan behalten (Knopf auf der Seite)
         self.lager_cap = LAGER_CAP_DEFAULT
@@ -873,6 +890,26 @@ class App:
         self.run_track, self.preview = None, None
 
     # ---------- Eingaben ----------
+    def _soft_excluded(self) -> set:
+        """Pistolen der Standardliste, die der Spieler nicht selbst auf „Verkaufen“ gestellt hat."""
+        return (set(self.excluded) & DEFAULT_EXCLUDED) - self.sell_fixed
+
+    def _excluded_now(self, board) -> set:
+        """Abgewaehlte Items fuer dieses Board. Standard-Pistolen fallen nur weg, wenn andere Waffen beide Haende
+        fuellen (live 13.12.2026: F9 verkaufte einem Anfaenger die Pistole bei freier Hand)."""
+        soft = self._soft_excluded()
+        if soft and not other_weapons_fill_hands({**board, 'only': self.weapon_mode if self.weapon_mode in ('nah', 'fern')
+                                                  else None}, self.excluded - self.targets):
+            return set(self.excluded) - soft
+        return set(self.excluded)
+
+    def _fix_sell(self, item_id, on):
+        """Der Spieler hat selbst entschieden: merken, ob „Verkaufen“ fest gilt."""
+        fixed = self.sell_fixed | {item_id} if on else self.sell_fixed - {item_id}
+        if fixed != self.sell_fixed:
+            self.sell_fixed = fixed
+            _update_prefs({'sell_fixed': sorted(fixed)})
+
     def set_board(self, board, source='board'):
         """Board pruefen, Korrekturen merken/anwenden und Rechnung starten. ValueError bei kaputtem Format."""
         if not isinstance(board, dict):
@@ -880,7 +917,7 @@ class App:
         board = self._apply_corrections(board) if source == 'scan' else board
         targets = self.targets            # nie mutiert, nur ersetzt: Lesen ohne Lock (Aufrufer koennen ihn halten)
         board = {**board, 'only': self.weapon_mode if self.weapon_mode in ('nah', 'fern') else None,
-                 'excluded': sorted(self.excluded - targets)}   # Zielwaffen haben Vorrang
+                 'excluded': sorted(self._excluded_now(board) - targets)}   # Zielwaffen haben Vorrang
         skips = getattr(self, 'run_skips', None)
         if skips:                                        # in diesem F9-Lauf gescheiterte Aufwertungen bleiben weggelassen,
             old = {tuple(x) for x in board.get('no_merge') or []}   # auch nach einem neuen Scan (live 11.12.2026: 3x MP)
@@ -1039,10 +1076,11 @@ class App:
 
     @staticmethod
     def _keep_problem(autocap, diag, res, size):
-        """Inventar nicht erkannt: unveraenderte Aufnahme des Spielfensters zur Fehlersuche ablegen (nur lokal, eine
+        """Inventar nicht erkannt oder ein Item „Unknown“: unveraenderte Aufnahme des Spielfensters zur Fehlersuche ablegen (nur lokal, eine
         Datei, wird ueberschrieben). Nicht im Kampf oder bei schwarzem Bild."""
         raw = getattr(autocap, '_STATE', {}).get('raw')
-        if res is not None or raw is None or {'phase', 'black'} & {r['key'] for r in diag['rows']}:
+        unknown = any(i.get('id') == 'Unknown' for i in (res or {}).get('items') or [])
+        if (res is not None and not unknown) or raw is None or {'phase', 'black'} & {r['key'] for r in diag['rows']}:
             return
         from PIL import Image
 
@@ -1199,7 +1237,7 @@ class App:
             # Wert unbekannt (unsicher erkannt, ausgegraut mit geratener Seltenheit): nie verkaufen (unumkehrbar;
             # live 12.12.: ausgegraute Teslaspule verkauft)
             never |= {i.get('id') for i in (self.board or {}).get('items') or [] if i.get('unsure') or i.get('disabled')}
-            targets, excluded = set(self.targets), set(self.excluded)
+            targets, excluded = set(self.targets), self._excluded_now(self.board or {})
             merges, info = list(self.merges), (self.board or {}).get('stash_info') or {}
             doubt = scan_doubt(self.board)
         if doubt:
@@ -1890,6 +1928,7 @@ class App:
             raise ValueError('on muss true oder false sein')
         with self.lock:
             self.excluded = (self.excluded | {item_id}) if on else (self.excluded - {item_id})
+            self._fix_sell(item_id, on)
             _save_excluded(self.excluded)
             self.rev += 1
             board = self.board
@@ -1929,7 +1968,9 @@ class App:
             ex = self.excluded | one if state == 'sell' else self.excluded - one
             tg = self.targets | one if state == 'collect' else self.targets - one
             nv = self.never_sell | one if state == 'keep' else self.never_sell - one
-            replan = ex != self.excluded or tg != self.targets
+            fixed = self.sell_fixed
+            self._fix_sell(item_id, state == 'sell')
+            replan = ex != self.excluded or tg != self.targets or fixed != self.sell_fixed
             for new, old, save in ((ex, self.excluded, _save_excluded), (tg, self.targets, _save_targets),
                                    (nv, self.never_sell, _save_never)):
                 if new != old:
@@ -2428,7 +2469,8 @@ class App:
                         weights={k: M.make_weights(self.weights)[k] for k in M.TUNABLE},
                         tunable={k: list(v) for k, v in M.TUNABLE.items()},
                         never_sell=sorted(self.never_sell), lager_cap=self.lager_cap, weapon_mode=self.weapon_mode,
-                        targets=sorted(self.targets), excluded=sorted(self.excluded), target_warning=self._target_warning(),
+                        targets=sorted(self.targets), excluded=sorted(self.excluded),
+                        excluded_soft=sorted(self._soft_excluded()), target_warning=self._target_warning(),
                         holds=dict(self.holds),
                         coop=dict(mode=self.coop_mode, cross=self.coop_cross,
                                   active=M.coop_config(self.board_up) if self.board_up else None),

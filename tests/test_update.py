@@ -754,6 +754,11 @@ def test_download_retries_dropped_connection_only(monkeypatch):
     with pytest.raises(U.UpdateCheckError):
         U._fetch(U.API_LATEST, 10)
     assert o.calls == 3
+    class Short(io.BytesIO):
+        headers = {'Content-Length': '5'}
+    o = use(b'')
+    o.answers, o.open = [Short(b'ab'), Short(b'abcde')], lambda req, timeout=None: o.answers.pop(0)
+    assert U._fetch(U.API_LATEST, 10) == b'abcde'                  # abgeschnittene Antwort zaehlt als Abbruch
     o = use(urllib.error.HTTPError(U.API_LATEST, 404, 'fehlt', {}, None))
     with pytest.raises(U.UpdateCheckError):
         U._fetch(U.API_LATEST, 10)

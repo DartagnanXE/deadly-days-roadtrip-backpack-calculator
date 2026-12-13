@@ -120,6 +120,14 @@ class RunTest(unittest.TestCase):
             for before in (None, a, mul(a, k, k, k)):             # auch wenn der Auto-Modus das Dunkle schon kannte
                 self.assertEqual(self.start(mul(a, k, k, k), before).reason, N.VEILED, k)
         self.assertIsNone(N.fit(N.PALETTE * 0.4))
+        self.assertEqual(self.start(mul(a, .4, .4, .4)).reason, N.VEILED)     # so dunkel, dass kein Farbmodell passt
+
+    def test_parallel_capture_does_not_lift_the_stop(self):
+        n = N.Anpassung()
+        n.begin_run()
+        dark = n.measure_run(mul(landmark(), .7, .7, .7), FULL)
+        n.measure(landmark(), FULL)                               # Diagnose nimmt gleichzeitig ein normales Bild auf
+        self.assertEqual(dark[2], N.VEILED)
 
     def test_dark_or_bright_game_may_run(self):
         a = landmark()
@@ -154,7 +162,7 @@ class RunTest(unittest.TestCase):
 
 class RobustnessTest(unittest.TestCase):
     def test_cropped_window_is_not_accepted(self):
-        self.assertIsNone(N.locate(landmark()[:900, :1600], []))   # Ausschnitt ragte aus dem Fenster
+        self.assertIsNone(N.locate(landmark()[:900, :1600], [FULL]))   # Ausschnitt ragte aus dem Fenster
 
     def test_missing_channel_and_single_bright_point(self):
         obs = N.PALETTE.copy()
@@ -251,6 +259,26 @@ class RealImageTest(unittest.TestCase):
         a[34:75, 200:284] = (55, 55, 70)                                                # nur das Wort LAGER
         self.assertFalse(LC.header_ok(a.astype(np.float32)))
         self.assertTrue(LC.counter_like(shot('uran').astype(np.float32)))
+
+
+class GridTest(unittest.TestCase):
+    def test_fixed_grid_only_checked_when_measurement_differs(self):
+        from rechner import detect_grid as DG
+        a = np.zeros((1080, 1920, 3), np.float32)
+        self.assertIsNone(DG._fixed_grid(a, DG._to_corner(701.0 + 3 * 66, 147.0 + 5 * 66, 66.0)))
+        self.assertIsNone(DG._fixed_grid(a, DG._to_corner(702.0, 147.9, 65.86)))          # echte Bilder: Messung gilt
+        x, y, p = DG._fixed_grid(a, DG._to_corner(1099.66, 549.83, 65.726))               # live: 6 px zu tief
+        self.assertEqual((round((701 - x) / p, 3) % 1, round((147 - y) / p, 3) % 1, p), (0, 0, 66.0))
+
+    @unittest.skipUnless(os.path.exists(os.path.join(DATA, 'kollege_treppe', 'inventar.png')), 'Spielbild fehlt')
+    def test_small_stair_shaped_bag(self):
+        """Live 13.12.2026 16:35: 5 statt 18 Felder, Gewehr in Einzelteilen, „Unknown“ auf H8 (nachgezeichnete Szene)."""
+        from rechner import detect_items as D
+        res = D.detect(as_app(shot('kollege_treppe')))
+        self.assertEqual(len(res['cells_usable']), 18)
+        self.assertEqual({(i['id'], tuple(sorted(i['cells']))) for i in res['items']},
+                         {('Snake', ('F6', 'F7', 'G6')), ('Lighter', ('H7',)), ('Scope', ('I7',)), ('Dart', ('E8',)),
+                          ('AK47', ('G8', 'H8', 'I8'))})
 
 
 class CharTest(unittest.TestCase):

@@ -61,6 +61,9 @@ def _fetch(url: str, limit: int) -> bytes:
         try:
             with opener.open(req, timeout=TIMEOUT) as r:
                 data = r.read(limit + 1)
+                size = (getattr(r, 'headers', None) or {}).get('Content-Length')
+            if size and size.isdigit() and len(data) < min(int(size), limit + 1):   # read(n) meldet das nicht selbst
+                raise ConnectionError(f'nur {len(data)} von {size} Bytes erhalten')
             break
         except UpdateCheckError:
             raise

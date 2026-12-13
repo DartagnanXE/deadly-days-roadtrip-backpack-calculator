@@ -2,6 +2,14 @@
 
 Musketier Software (musketier.net) · inoffizielles Werkzeug für Deadly Days: Roadtrip
 
+## 1.2.5 – 13.12.2026
+- Kleine, verwinkelte Rucksäcke mit wenigen Items werden vollständig erkannt. Vorher konnte das Raster um einige Pixel
+  verrutschen: Felder fehlten, Waffen zerfielen in Teile und F9 war wegen „Unknown“ gesperrt.
+- Pistole, Revolver und Desert Eagle werden nur noch aussortiert, wenn deine anderen Waffen schon beide Hände füllen.
+  Vorher verkaufte F9 sie immer, auch am Anfang einer Runde. Wählst du selbst „Verkaufen“, gilt das weiterhin immer.
+- Bricht beim Laden eines Updates die Verbindung ab, versucht es der Rechner noch zweimal.
+- Bei einem unbekannten Item speichert der Rechner das Spielbild als analyse\problembild.png (nur auf deinem PC).
+
 ## 1.2.4 – 13.12.2026
 Der Rechner passt sich selbst an dein Spielbild an.
 - Er sucht den Lagerkopf an seinem Muster und misst daran Größe, Lage und Farben. Helligkeit, Kontrast, Sättigung und

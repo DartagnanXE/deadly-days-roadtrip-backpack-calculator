@@ -191,12 +191,12 @@ def capture() -> tuple[Image.Image | None, str]:
         if arr is None:
             return None, why
     w, h = rect[2] - rect[0], rect[3] - rect[1]
-    box, colors = ADAPT.measure(arr, crop_16_9(w, h))    # Groesse, Lage und Farben an der Landmarke messen
+    box, colors, stop = ADAPT.measure_run(arr, crop_16_9(w, h))    # Groesse, Lage und Farben an der Landmarke messen
     t = Transform(w, h, rect[0], rect[1], _STATE['mode'], box)
     _STATE.update(size=(t.w, t.h), bars=bars(arr, crop_16_9(t.w, t.h)), raw=arr)
-    if ADAPT.reason:                                     # nur im F9-Lauf: mit diesem Bild nicht weitermachen
-        LOG.warning('F9: %s', ADAPT.reason)
-        return None, ADAPT.reason
+    if stop:                                             # nur im F9-Lauf: mit diesem Bild nicht weitermachen
+        LOG.warning('F9: %s', stop)
+        return None, stop
     return t.to_ref(Image.fromarray(colors.apply(arr))), why
 
 
